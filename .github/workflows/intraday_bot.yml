@@ -1,9 +1,10 @@
-name: Run Intraday Pre-Open Bot
+name: 24/7 Market Alert Bot
 
 on:
   schedule:
-    # ભારતીય સમય 9:10 AM (IST) એટલે UTC માં 3:40 AM
-    - cron: '40 3 * * 1-5'
+    # આ બોટ ભારતીય સમય મુજબ (IST) સોમથી શુક્ર સવારે 8:30 થી બપોરે 3:30 સુધી દર 1 કલાકે રન થશે.
+    # (UTC ટાઈમ મુજબ: 3:00 થી 10:00 સુધી દર 1 કલાકે)
+    - cron: '0 3-10/1 * * 1-5'
   workflow_dispatch:
 
 jobs:
@@ -22,7 +23,7 @@ jobs:
         run: |
           pip install -r requirements.txt
 
-      - name: Run Intraday Bot
+      - name: Run Market Bot
         env:
           CLIENT_ID: ${{ secrets.CLIENT_ID }}
           CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
