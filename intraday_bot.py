@@ -32,7 +32,6 @@ def translate_to_gu(text):
     except: return text
 
 def get_pre_open_market_data():
-    """Moneycontrol પરથી Pre-Open માર્કેટમાં ગેપ-અપ અને વોલ્યુમ વાળા શેર્સ લાવશે"""
     url = "https://www.moneycontrol.com/stocks/marketstats/indexcomp.php?optex=NSE&opttopic=indexcomp&index=9"
     pre_open_stocks = []
     try:
@@ -57,7 +56,6 @@ def get_pre_open_market_data():
     return pre_open_stocks
 
 def get_corporate_announcements():
-    """BSE પરથી લેટેસ્ટ જાહેરાતો (ઓર્ડર વિન વગેરે) લાવશે"""
     announcements = []
     url = "https://api.bseindia.com/BseIndiaAPI/api/AnnSubCategoryGetData/w?pageno=1&strCat=-1&strPrevDate=&strScrip=&strSearch=P&strToDate=&strType=C"
     bse_headers = {'User-Agent': HEADERS['User-Agent'], 'Referer': 'https://www.bseindia.com/', 'Origin': 'https://www.bseindia.com'}
@@ -79,7 +77,6 @@ def get_corporate_announcements():
     return announcements
 
 def get_today_results_and_anticipated_stocks():
-    """BSE પરથી આજના રિઝલ્ટ વાળા શેર્સ અને તેમાંથી શાનદાર રિઝલ્ટ/ઓર્ડરની શક્યતા વાળા શેર્સ શોધશે"""
     ist_now = get_ist_now()
     today_formats = [
         ist_now.strftime("%d %b %Y").lower(),
@@ -89,7 +86,6 @@ def get_today_results_and_anticipated_stocks():
     ]
     upcoming_today = []
     
-    # 1. BSE API પરથી આજનું લિસ્ટ લેવું
     try:
         bse_api = "https://api.bseindia.com/BseIndiaAPI/api/ForthResults/w"
         bse_headers = {'User-Agent': HEADERS['User-Agent'], 'Referer': 'https://www.bseindia.com/corporates/Forth_Results.html', 'Origin': 'https://www.bseindia.com'}
@@ -108,9 +104,8 @@ def get_today_results_and_anticipated_stocks():
                     if c_name not in upcoming_today: upcoming_today.append(c_name)
     except Exception as e: print(f"BSE API Error: {e}")
 
-    # 2. Anticipated Stocks (ન્યૂઝ પરથી અગાઉથી ખબર પડે કે રિઝલ્ટ સારું આવશે)
     anticipated_stocks = []
-    for stock in upcoming_today[:5]: # ફક્ત ટોપ 5 ચેક કરીશું જેથી સ્પીડ રહે
+    for stock in upcoming_today[:5]: 
         clean_name = re.sub(r'\s*\(\d+\)', '', stock).strip()
         search_query = f"{clean_name} expected strong Q2 result OR huge order win"
         url = f"https://news.google.com/search?q={urllib.parse.quote(search_query)}"
@@ -168,6 +163,11 @@ def run_intraday_bot():
     announcements = get_corporate_announcements()
     upcoming_today, anticipated = get_today_results_and_anticipated_stocks()
     
+    # NEW: ખાલી પોસ્ટ અટકાવવાનું લોજીક
+    if not pre_open and not announcements and not upcoming_today and not anticipated:
+        print(f"[{today_str}] ⚪ કોઈ નવો ડેટા મળ્યો નથી (માર્કેટ બંધ હોઈ શકે છે). ખાલી પોસ્ટ પબ્લિશ કરવામાં આવશે નહીં.")
+        return
+    
     post_title = f"Intraday Stock Picks, Q2 Buzz & Pre-Open Market ({today_str}) | MarketMunafa"
     image_prompt = "Stock market opening bell green arrows trading financial intraday"
     thumb_url = f"https://image.pollinations.ai/prompt/{urllib.parse.quote(image_prompt)}?width=800&height=450&nologo=true"
@@ -192,7 +192,9 @@ def run_intraday_bot():
         for a in announcements[:3]:
             t_msg += f"🏢 *{a['company']}*\n📌 {a['heading_gu']}\n\n"
             
-    t_msg += f"📅 *આજે રિઝલ્ટ જાહેર કરનારી કંપનીઓ:* {len(upcoming_today)} શેર્સ\n\n"
+    if upcoming_today:
+        t_msg += f"📅 *આજે રિઝલ્ટ જાહેર કરનારી કંપનીઓ:* {len(upcoming_today)} શેર્સ\n\n"
+        
     t_msg += "🎯 *ઇન્ટ્રાડે સ્ટ્રેટેજી (9:15 AM):*\n"
     t_msg += "જો શેર 2% થી 3% ગેપ-અપ ઓપન થાય અને પહેલા 5 મિનિટમાં ગઈકાલના વોલ્યુમ કરતા વધુ વોલ્યુમ દેખાય, તો જ એન્ટ્રી લેવી.\n\n"
     t_msg += "✅ *MarketMunafa - સ્માર્ટ મની ટ્રેડિંગ*"
@@ -208,8 +210,8 @@ def run_intraday_bot():
     """
     
     b_html += "<h3>🚀 Pre-Open Market Breakout Stocks (9:00 AM - 9:07 AM)</h3>"
-    b_html += "<p>These stocks are showing high volume and significant gap-up openings in the pre-open session, indicating strong Smart Money (FII/DII) interest.</p>"
     if pre_open:
+        b_html += "<p>These stocks are showing high volume and significant gap-up openings in the pre-open session, indicating strong Smart Money (FII/DII) interest.</p>"
         b_html += "<ul style='line-height: 1.8;'>"
         for s in pre_open:
             b_html += f"<li><strong>{s['name']}</strong>: Open Price <strong>{s['price']}</strong> | Change: <span style='color: #10b981; font-weight: bold;'>+{s['pChange']}%</span></li>"
@@ -217,10 +219,9 @@ def run_intraday_bot():
     else:
         b_html += "<p>No significant pre-open breakouts detected at this moment.</p><hr>"
         
-    # NEW: ANTICIPATION STRATEGY HTML
     b_html += "<h3>🎯 Special Intraday Picks: Result Anticipation Strategy</h3>"
-    b_html += "<p>Stocks declaring results today with strong market anticipation, recent order wins, or expected upbeat numbers.</p>"
     if anticipated:
+        b_html += "<p>Stocks declaring results today with strong market anticipation, recent order wins, or expected upbeat numbers.</p>"
         for item in anticipated:
             b_html += f"<ul><li><strong>{item['name']}</strong>: {item['reason']}</li></ul>"
         b_html += "<hr>"
