@@ -19,9 +19,10 @@ jobs:
         with:
           python-version: '3.10'
 
-      - name: Install Dependencies
+            - name: Install Dependencies
         run: |
-          pip install -r requirements.txt
+          python -m pip install --upgrade pip
+          pip install requests beautifulsoup4 curl_cffi openai google-generativeai deep-translator
 
       - name: Run Market Bot
         env:
