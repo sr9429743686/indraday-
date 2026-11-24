@@ -13,7 +13,6 @@ from datetime import datetime, timedelta, timezone
 warnings.filterwarnings("ignore")
 
 import requests
-from bs4 import BeautifulSoup
 from curl_cffi import requests as c_requests
 import google.generativeai as genai
 
@@ -28,39 +27,46 @@ except ImportError:
     GoogleTranslator = None
 
 # ==========================================
-# 1. CONFIGURATION & CREDENTIALS
+# 1. CONFIGURATION & CREDENTIALS (FROM ENV / GITHUB SECRETS)
 # ==========================================
-CLIENT_ID = (os.environ.get("CLIENT_ID") or os.environ.get("GOOGLE_CLIENT_ID") or "564622016264-mqj52q1sucroj65saidsfooi89evpkl1.apps.googleusercontent.com").strip()
-CLIENT_SECRET = (os.environ.get("CLIENT_SECRET") or os.environ.get("GOOGLE_CLIENT_SECRET") or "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").strip()
-REFRESH_TOKEN = (os.environ.get("REFRESH_TOKEN") or os.environ.get("GOOGLE_REFRESH_TOKEN") or "1//0gisRKgfbS2r2CgYIARAAGBASNwF-L9IrcnzTIMG9o_lMh7NYI0ZkB-OlHjiwK7Fn4hfZjBNjGTItakYuWq63DjZuyAvQW5JckeU").strip()
-BLOG_ID = os.environ.get("BLOG_ID", "6996150531679127159").strip()
-BLOG_BASE_URL = os.environ.get("BLOG_BASE_URL", "https://marketmunafa.blogspot.com").rstrip("/")
+CLIENT_ID = (os.environ.get("CLIENT_ID") or os.environ.get("GOOGLE_CLIENT_ID") or "").strip('"\' ')
+CLIENT_SECRET = (os.environ.get("CLIENT_SECRET") or os.environ.get("GOOGLE_CLIENT_SECRET") or "").strip('"\' ')
+REFRESH_TOKEN = (os.environ.get("REFRESH_TOKEN") or os.environ.get("GOOGLE_REFRESH_TOKEN") or "").strip('"\' ')
+BLOG_ID = os.environ.get("BLOG_ID", "6996150531679127159").strip('"\' ')
+BLOG_BASE_URL = os.environ.get("BLOG_BASE_URL", "https://marketmunafa.blogspot.com").strip('"\' ').rstrip("/")
 
-TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "9086072964:AAEUyn-GAyJLdsYR4YS5l6Xy6HJsOOoA8HM").strip()
-TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "430834857").strip()
+TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip('"\' ')
+TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip('"\' ')
 
-# ---------------- GEMINI 3.5 FLASH-LITE QUOTA (15 RPM, 250k TPM, 500 RPD) ----------------
 GEMINI_API_KEYS = [
-    "AQ.Ab8RN6" + "JWzU70V3RM1zMEx0VEYmUj4q" + "EvvqqKbH27t1oHIO3Xjg",
-    "AQ.Ab8RN6" + "Iw_vLVx2SPdac2gbUhK5fiSy" + "ihpDMHASZdZzdd4SnFGQ",
+    k.strip('"\' ') for k in re.split(r"[,\s]+", os.environ.get("GEMINI_API_KEY", "")) if k.strip('"\' ')
 ]
-for _ek in re.split(r"[,\s]+", os.environ.get("GEMINI_API_KEY", "").strip()):
-    if _ek and _ek not in GEMINI_API_KEYS:
-        GEMINI_API_KEYS.append(_ek)
+for _k_env in ("GEMINI_API_KEY_1", "GEMINI_API_KEY_2"):
+    _val = os.environ.get(_k_env, "").strip('"\' ')
+    if _val and _val not in GEMINI_API_KEYS:
+        GEMINI_API_KEYS.append(_val)
 
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip('"\' ')
 
-# ---------------- OPENROUTER BACKUP KEYS ----------------
 OPENROUTER_KEYS = [
-    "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",
-    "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",
-    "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",
+    k.strip('"\' ') for k in re.split(r"[,\s]+", os.environ.get("OPENROUTER_API_KEY", "")) if k.strip('"\' ')
+]
+
+APPROVED_LABELS = [
+    "STOCKS RESULT",
+    "MARKET NEWS",
+    "IPO",
+    "INTRADAY",
+    "TOP 10 STOCKS",
+    "DEBT FREE 10 STOCKS",
+    "GOLD",
+    "SILVER",
 ]
 
 BSE_FORTH_RESULTS_URL = "https://www.bseindia.com/corporates/forth_results"
 
 BSE_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
     "Accept": "application/json, application/xml, text/xml, text/html, */*",
     "Accept-Language": "en-US,en;q=0.9",
     "Referer": "https://www.bseindia.com/",
@@ -72,7 +78,7 @@ log = logging.getLogger("intraday_bot")
 
 
 # ==========================================
-# 2. MULTI-KEY ROTATOR (GEMINI 3.5 FLASH-LITE + OPENROUTER)
+# 2. MULTI-KEY ROTATOR (GEMINI + OPENROUTER)
 # ==========================================
 class MultiKeyRotator:
     def __init__(self, name, keys, max_per_min=12, max_per_day=500, max_tpm=240000):
@@ -133,12 +139,12 @@ class MultiKeyRotator:
             self.cooldown_until[idx] = time.time() + cooldown_sec
 
 
-GEMINI_ROTATOR = MultiKeyRotator("Gemini (gemini-3.5-flash-lite)", GEMINI_API_KEYS, max_per_min=12, max_per_day=500)
+GEMINI_ROTATOR = MultiKeyRotator("Gemini", GEMINI_API_KEYS, max_per_min=12, max_per_day=500)
 OPENROUTER_ROTATOR = MultiKeyRotator("OpenRouter Backup", OPENROUTER_KEYS, max_per_min=5, max_per_day=20)
 
 
 # ==========================================
-# 3. TRANSLATION & LIVE GOOGLE KEYWORDS
+# 3. CLEAN 3-LANGUAGE TRANSLATION (GU, EN, HI)
 # ==========================================
 def get_ist_now():
     return datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
@@ -147,13 +153,13 @@ def get_ist_now():
 def clean_md(text):
     if not text:
         return ""
-    return str(text).replace("*", "").replace("_", "").replace("`", "").replace("[", "(").replace("]", ")").strip()
+    return html.unescape(str(text)).replace("*", "").replace("_", "").replace("`", "").strip()
 
 
 def translate_text(text, src_lang="en", dest_lang="gu"):
-    if not text or not str(text).strip():
-        return ""
-    clean_t = str(text).strip()
+    if not text or not str(text).strip() or src_lang == dest_lang:
+        return clean_md(text)
+    clean_t = clean_md(text)
     try:
         url = (
             f"https://translate.googleapis.com/translate_a/single?client=gtx"
@@ -172,124 +178,56 @@ def translate_text(text, src_lang="en", dest_lang="gu"):
             return clean_md(GoogleTranslator(source=src_lang, target=dest_lang).translate(clean_t))
         except Exception:
             pass
-    return clean_md(clean_t)
+    return clean_t
 
 
-def translate_to_gu(text):
-    return translate_text(text, src_lang="en", dest_lang="gu")
-
-
-def make_copyright_free_en(raw_text, company_name=""):
+def clean_headline_en(raw_text, company_name=""):
     if not raw_text:
         return ""
-    cleaned = re.split(r"\s+(?:-|\||–|—)\s+(?=[A-Z])", str(raw_text))[0].strip()
-    gu_ver = translate_text(cleaned, src_lang="en", dest_lang="gu")
-    re_en = translate_text(gu_ver, src_lang="gu", dest_lang="en") if gu_ver else cleaned
-    if not re_en or len(re_en) < 12:
-        re_en = cleaned
-    if company_name and company_name.lower() not in re_en.lower():
-        re_en = f"{company_name} is witnessing active market interest as {re_en[0].lower() + re_en[1:]}"
-    return re_en.strip()
+    cleaned = re.split(r"\s+(?:-|\||–|—)\s+(?=[A-Z])", clean_md(raw_text))[0].strip()
+    if company_name and company_name.lower() not in cleaned.lower():
+        cleaned = f"{company_name}: {cleaned}"
+    return cleaned
 
 
 def build_multilang_pack(lead_en, highlights_en, hooks_en, sections_en, faqs_en):
-    batch_items = [lead_en]
-    batch_items.extend([str(h) for h in hooks_en[:4]])
-    batch_items.extend([str(k) for k in highlights_en[:4]])
-    for sec in sections_en[:3]:
-        batch_items.append(str(sec.get("heading", "")))
-        batch_items.append(str(sec.get("body", "")))
-    for fq in faqs_en[:4]:
-        batch_items.append(str(fq.get("q", "")))
-        batch_items.append(str(fq.get("a", "")))
+    lang_packs = {
+        "en": {
+            "lead": clean_md(lead_en),
+            "hooks": [clean_md(h) for h in hooks_en[:4]],
+            "highlights": [clean_md(k) for k in highlights_en[:4]],
+            "sections": [
+                {"heading": clean_md(s.get("heading", "")), "body": clean_md(s.get("body", ""))}
+                for s in sections_en[:3]
+            ],
+            "faqs": [
+                {"q": clean_md(f.get("q", "")), "a": clean_md(f.get("a", ""))}
+                for f in faqs_en[:4]
+            ],
+        }
+    }
 
-    joined_en = "\n|||\n".join(batch_items)
-    lang_packs = {}
-
-    for lang_code in ("gu", "hi", "te", "ta"):
-        translated_blob = translate_text(joined_en, src_lang="en", dest_lang=lang_code)
-        parts = [p.strip() for p in translated_blob.split("|||")]
-        if len(parts) < len(batch_items):
-            parts = [translate_text(item, src_lang="en", dest_lang=lang_code) for item in batch_items]
-
-        idx = 0
-        l_lead = parts[idx] if idx < len(parts) else lead_en
-        idx += 1
-
-        l_hooks = []
-        for _ in hooks_en[:4]:
-            l_hooks.append(parts[idx] if idx < len(parts) else "")
-            idx += 1
-
-        l_high = []
-        for _ in highlights_en[:4]:
-            l_high.append(parts[idx] if idx < len(parts) else "")
-            idx += 1
-
-        l_secs = []
-        for _ in sections_en[:3]:
-            h_t = parts[idx] if idx < len(parts) else ""
-            b_t = parts[idx + 1] if (idx + 1) < len(parts) else ""
-            l_secs.append({"heading": h_t, "body": b_t})
-            idx += 2
-
-        l_faqs = []
-        for _ in faqs_en[:4]:
-            q_t = parts[idx] if idx < len(parts) else ""
-            a_t = parts[idx + 1] if (idx + 1) < len(parts) else ""
-            l_faqs.append({"q": q_t, "a": a_t})
-            idx += 2
-
+    for lang_code in ("gu", "hi"):
         lang_packs[lang_code] = {
-            "lead": l_lead,
-            "hooks": l_hooks,
-            "highlights": l_high,
-            "sections": l_secs,
-            "faqs": l_faqs,
+            "lead": translate_text(lead_en, "en", lang_code),
+            "hooks": [translate_text(h, "en", lang_code) for h in hooks_en[:4]],
+            "highlights": [translate_text(k, "en", lang_code) for k in highlights_en[:4]],
+            "sections": [
+                {
+                    "heading": translate_text(s.get("heading", ""), "en", lang_code),
+                    "body": translate_text(s.get("body", ""), "en", lang_code),
+                }
+                for s in sections_en[:3]
+            ],
+            "faqs": [
+                {
+                    "q": translate_text(f.get("q", ""), "en", lang_code),
+                    "a": translate_text(f.get("a", ""), "en", lang_code),
+                }
+                for f in faqs_en[:4]
+            ],
         }
     return lang_packs
-
-
-def fetch_live_intraday_google_keywords(top_stock_names):
-    seed_queries = [
-        "intraday stocks for today ",
-        "nifty 50 support and resistance ",
-        "stocks to buy today intraday ",
-        "breakout stocks today ",
-    ]
-    for s_name in top_stock_names[:2]:
-        seed_queries.append(f"{s_name} share price target today ")
-
-    found_keywords = []
-    seen = set()
-    for q in seed_queries:
-        try:
-            url = f"https://suggestqueries.google.com/complete/search?client=firefox&gl=in&hl=en&q={urllib.parse.quote(q)}"
-            res = c_requests.get(url, impersonate="chrome120", timeout=6)
-            if res.status_code == 200:
-                data = res.json()
-                if isinstance(data, list) and len(data) > 1 and isinstance(data[1], list):
-                    for kw in data[1]:
-                        kw_clean = str(kw).strip()
-                        if kw_clean and kw_clean.lower() not in seen and len(kw_clean) > 8:
-                            seen.add(kw_clean.lower())
-                            found_keywords.append(kw_clean)
-        except Exception:
-            pass
-
-    defaults = [
-        "Best intraday stocks to buy today NSE BSE",
-        "Nifty 50 and Bank Nifty support resistance levels today",
-        "High volume breakout stocks for intraday trading",
-        "Top penny stocks under Rs 50 with high volume today",
-        "BSE forthcoming results calendar today",
-        "15 minute ORB and VWAP intraday trading strategy",
-    ]
-    for d in defaults:
-        if d.lower() not in seen:
-            seen.add(d.lower())
-            found_keywords.append(d)
-    return found_keywords[:12]
 
 
 # ==========================================
@@ -298,7 +236,7 @@ def fetch_live_intraday_google_keywords(top_stock_names):
 def to_float_price(val_str):
     try:
         cleaned = re.sub(r"[^\d.-]", "", str(val_str))
-        return float(cleaned) if cleaned else 0.0
+        return float(cleaned) if cleaned and cleaned not in ("-", ".", "-.") else 0.0
     except Exception:
         return 0.0
 
@@ -306,21 +244,21 @@ def to_float_price(val_str):
 def calculate_intraday_levels(price_val):
     p = to_float_price(price_val)
     if p <= 0:
-        return {"support": "N/A", "resistance": "N/A", "target": "N/A"}
+        return {"support": "N/A", "resistance": "N/A", "r2": "N/A"}
 
     if p < 50:
         support_s1 = round(p * 0.975, 2)
         resistance_r1 = round(p * 1.020, 2)
-        target_r2 = round(p * 1.045, 2)
+        resistance_r2 = round(p * 1.045, 2)
     else:
         support_s1 = round(p * 0.985, 2)
         resistance_r1 = round(p * 1.012, 2)
-        target_r2 = round(p * 1.026, 2)
+        resistance_r2 = round(p * 1.026, 2)
 
     return {
         "support": f"₹{support_s1:,.2f}",
         "resistance": f"₹{resistance_r1:,.2f}",
-        "target": f"₹{target_r2:,.2f}",
+        "r2": f"₹{resistance_r2:,.2f}",
     }
 
 
@@ -351,6 +289,7 @@ def get_index_morning_pulse():
                         "name": name,
                         "level": f"{curr:,.1f}",
                         "change": f"{diff:+.1f} ({pct:+.2f}%)",
+                        "diff_num": diff,
                         "support": f"{round(curr * 0.993, 0):,.0f}",
                         "resistance": f"{round(curr * 1.007, 0):,.0f}",
                     })
@@ -467,8 +406,7 @@ def get_categorized_intraday_stocks():
 
     if len(categories["small_cap"]) < 4:
         existing_names = {s["name"].lower() for s in categories["small_cap"]}
-        yf_small = fetch_yf_category_movers(SMALL_CAP_WATCHLIST, max_count=6)
-        for s in yf_small:
+        for s in fetch_yf_category_movers(SMALL_CAP_WATCHLIST, max_count=6):
             if s["name"].lower() not in existing_names:
                 categories["small_cap"].append(s)
                 if len(categories["small_cap"]) >= 4:
@@ -476,8 +414,7 @@ def get_categorized_intraday_stocks():
 
     if len(categories["penny"]) < 4:
         existing_names = {s["name"].lower() for s in categories["penny"]}
-        yf_penny = fetch_yf_category_movers(PENNY_WATCHLIST, max_count=6, max_price=65.0)
-        for s in yf_penny:
+        for s in fetch_yf_category_movers(PENNY_WATCHLIST, max_count=6, max_price=65.0):
             if s["name"].lower() not in existing_names:
                 categories["penny"].append(s)
                 if len(categories["penny"]) >= 4:
@@ -567,11 +504,9 @@ def get_corporate_announcements():
                 comp_name = str(item.get("SLONGNAME") or "").strip()
                 heading = str(item.get("NEWSSUB") or item.get("HEADLINE") or "").strip()
                 if comp_name and heading and "nav as on" not in heading.lower():
-                    cf_heading = make_copyright_free_en(heading, comp_name)
                     announcements.append({
                         "company": clean_md(comp_name),
-                        "heading": cf_heading,
-                        "heading_gu": translate_to_gu(heading),
+                        "heading": clean_headline_en(heading, comp_name),
                     })
                     if len(announcements) >= 5:
                         break
@@ -584,14 +519,9 @@ def get_corporate_announcements():
             max_items=6,
         )
         for hl in rss_orders:
-            clean_hl = re.split(r"\s+(?:-|\||–|—)\s+(?=[A-Z])", hl)[0].strip()
+            clean_hl = clean_headline_en(hl)
             comp_guess = " ".join(clean_hl.split()[:3])
-            cf_h = make_copyright_free_en(clean_hl, "")
-            announcements.append({
-                "company": clean_md(comp_guess),
-                "heading": cf_h,
-                "heading_gu": translate_to_gu(cf_h),
-            })
+            announcements.append({"company": clean_md(comp_guess), "heading": clean_hl})
             if len(announcements) >= 4:
                 break
 
@@ -640,18 +570,16 @@ def get_today_results_and_anticipated_stocks():
             log.warning("BSE ForthResults Warning: %s", e)
 
     anticipated_stocks = []
-    buzz_words = ["expected", "strong", "surge", "multibagger", "order", "win", "rally", "target", "buy", "upbeat", "profit", "jump", "focus", "watch"]
+    buzz_words = ["expected", "strong", "surge", "order", "win", "rally", "earnings", "profit", "jump", "focus", "watch"]
 
     for stock in upcoming_today[:5]:
         clean_name = re.sub(r"\s*\(\d+\)", "", stock).strip()
         headlines = fetch_google_news_rss(f"{clean_name} share price OR result OR order when:2d", max_items=3)
         for hl in headlines:
             if any(w in hl.lower() for w in buzz_words):
-                cf_reason = make_copyright_free_en(hl, clean_name)
                 anticipated_stocks.append({
                     "name": clean_md(clean_name),
-                    "reason": cf_reason,
-                    "reason_gu": translate_to_gu(cf_reason),
+                    "reason": clean_headline_en(hl, clean_name),
                 })
                 break
 
@@ -663,13 +591,8 @@ def get_today_results_and_anticipated_stocks():
         for hl in fallback_headlines:
             short_topic = re.split(r"[:\-–|]", hl)[0].strip()
             if len(short_topic) > 28:
-                short_topic = "Intraday Momentum Counter"
-            cf_reason = make_copyright_free_en(hl, "")
-            anticipated_stocks.append({
-                "name": clean_md(short_topic),
-                "reason": cf_reason,
-                "reason_gu": translate_to_gu(cf_reason),
-            })
+                short_topic = "Market Momentum Watch"
+            anticipated_stocks.append({"name": clean_md(short_topic), "reason": clean_headline_en(hl)})
             if len(anticipated_stocks) >= 4:
                 break
 
@@ -677,7 +600,7 @@ def get_today_results_and_anticipated_stocks():
 
 
 # ==========================================
-# 6. GEMINI 3.5 FLASH-LITE INTRADAY SEO GENERATOR
+# 6. AI API CALLER (GEMINI + OPENROUTER)
 # ==========================================
 class DummyResponse:
     def __init__(self, text):
@@ -688,7 +611,7 @@ def call_ai_api(prompt_text):
     est_tokens = max(2500, int(len(prompt_text) / 3.5))
 
     if GEMINI_API_KEYS:
-        for m_name in [GEMINI_MODEL, "gemini-3.5-flash-lite", "gemini-2.0-flash"]:
+        for m_name in [GEMINI_MODEL, "gemini-2.5-flash", "gemini-2.0-flash"]:
             key_idx, active_key = GEMINI_ROTATOR.acquire_key(estimated_tokens=est_tokens)
             if not active_key:
                 break
@@ -703,7 +626,7 @@ def call_ai_api(prompt_text):
                 GEMINI_ROTATOR.mark_key_rate_limited(key_idx, str(exc), 45.0)
 
     if OpenAI is not None and OPENROUTER_KEYS:
-        for or_model in ["google/gemini-3.5-flash-lite", "google/gemini-2.0-flash-lite-preview-02-05:free", "google/gemma-3-27b-it:free"]:
+        for or_model in ["google/gemini-2.5-flash", "google/gemini-2.0-flash-lite-preview-02-05:free", "google/gemma-3-27b-it:free"]:
             or_idx, or_key = OPENROUTER_ROTATOR.acquire_key(estimated_tokens=est_tokens)
             if not or_key:
                 break
@@ -713,10 +636,10 @@ def call_ai_api(prompt_text):
                     model=or_model,
                     messages=[{"role": "user", "content": prompt_text}],
                     temperature=0.25,
-                    max_tokens=3000,
+                    max_tokens=2800,
                 )
                 txt = completion.choices[0].message.content
-                if txt and "{" in txt:
+                if txt:
                     log.info("OpenRouter backup success using model: %s", or_model)
                     return DummyResponse(txt)
             except Exception as exc:
@@ -724,68 +647,64 @@ def call_ai_api(prompt_text):
     return None
 
 
-def generate_ai_intraday_seo_pack(today_str, index_pulse, categorized, upcoming_today, trending_kws):
+def generate_ai_intraday_seo_pack(today_str, index_pulse, categorized, upcoming_today):
     idx_txt = ", ".join(f"{x['name']} at {x['level']} (S1: {x['support']}, R1: {x['resistance']})" for x in index_pulse)
-    lc_txt = ", ".join(f"{s['name']} ({s['price']}, {s['pChange']}%, Target {s['levels']['target']})" for s in categorized.get("large_cap", []))
-    mc_txt = ", ".join(f"{s['name']} ({s['price']}, {s['pChange']}%, Target {s['levels']['target']})" for s in categorized.get("mid_cap", []))
-    sc_txt = ", ".join(f"{s['name']} ({s['price']}, {s['pChange']}%, Target {s['levels']['target']})" for s in categorized.get("small_cap", []))
-    pn_txt = ", ".join(f"{s['name']} ({s['price']}, {s['pChange']}%, Target {s['levels']['target']})" for s in categorized.get("penny", []))
-    kws_str = ", ".join(trending_kws[:8])
+    lc_txt = ", ".join(f"{s['name']} ({s['price']}, {s['pChange']}%, R2 {s['levels']['r2']})" for s in categorized.get("large_cap", []))
+    mc_txt = ", ".join(f"{s['name']} ({s['price']}, {s['pChange']}%, R2 {s['levels']['r2']})" for s in categorized.get("mid_cap", []))
+    sc_txt = ", ".join(f"{s['name']} ({s['price']}, {s['pChange']}%, R2 {s['levels']['r2']})" for s in categorized.get("small_cap", []))
+    pn_txt = ", ".join(f"{s['name']} ({s['price']}, {s['pChange']}%, R2 {s['levels']['r2']})" for s in categorized.get("penny", []))
 
     prompt = f"""
-You are India's #1 SEBI-compliant Technical & Intraday Research Analyst and Google News Editor for 'MarketMunafa'.
-Write a 100% original, copyright-free Morning Intraday Market Research Report for {today_str}.
+You are a SEBI-compliant Indian Technical & Market Analyst writing for 'Market Munafa' ({BLOG_BASE_URL}).
+Write an original, factual Intraday Market Watchlist & Technical Pivot Report for {today_str}.
+Do NOT give buy/sell calls or promise guaranteed intraday profits. Frame all numbers objectively as technical support (S1), breakout (R1), and resistance (R2) zones.
 
 Live Market Data:
 - Indices: {idx_txt or 'Nifty 50 & Bank Nifty in focus'}
-- Large Cap Movers: {lc_txt}
-- Mid Cap Movers: {mc_txt}
-- Small Cap Movers: {sc_txt}
-- High-Volume Penny Stocks: {pn_txt}
-- BSE Companies Declaring Results Today: {len(upcoming_today)} companies
-- Trending Google Search Keywords to weave in naturally: {kws_str}
+- Large Cap Active Movers: {lc_txt}
+- Mid Cap Active Movers: {mc_txt}
+- Small Cap Active Movers: {sc_txt}
+- High-Volume Micro-Cap / Penny Movers: {pn_txt}
+- BSE Companies Scheduled for Results Today: {len(upcoming_today)} companies
 
-Return ONLY a valid JSON object with this exact structure:
+Return ONLY a valid JSON object:
 {{
-  "seo_lead_summary": "55-70 word high-CTR opening paragraph in English starting with 'Best Intraday Stocks to Buy Today ({today_str}) & Nifty 50 Support Resistance:' covering exact Nifty/Bank Nifty levels and top Large, Mid, Small Cap & Penny breakout picks.",
+  "meta_description": "140-150 char crisp SEO meta description covering Nifty 50 levels and top Large/Mid/Small Cap intraday watchlist stocks for {today_str}.",
+  "seo_lead_summary": "55-70 word objective opening paragraph summarizing Nifty 50/Bank Nifty pivot zones and active Large, Mid, Small Cap & Micro-Cap stocks on {today_str}.",
   "key_highlights": [
-    "Highlight 1 in English: Nifty 50 & Bank Nifty exact spot, support (S1), and resistance (R1) levels for {today_str}.",
-    "Highlight 2 in English: Top Large Cap & Mid Cap breakout leaders with exact CMP and upside target (R2) levels.",
-    "Highlight 3 in English: High-volume Small Cap & Penny Stocks under ₹55 showing intraday momentum.",
-    "Highlight 4 in English: Official BSE Earnings Calendar update ({len(upcoming_today)} companies declaring results today) & 15-Min ORB + VWAP rule."
+    "Highlight 1: Nifty 50 & Bank Nifty spot, Support (S1), and Resistance (R1) levels for {today_str}.",
+    "Highlight 2: Active Large Cap & Mid Cap momentum stocks with key S1/R1/R2 pivot zones.",
+    "Highlight 3: Small Cap & High-Volume counters under ₹55 witnessing active trading interest.",
+    "Highlight 4: Official BSE Earnings Calendar update ({len(upcoming_today)} companies scheduled today) & 15-Min ORB + VWAP context."
   ],
   "web_story_hook": [
-    "Punchy Web Story slide 1 on Nifty 50 & Bank Nifty intraday support and resistance levels.",
-    "Punchy Web Story slide 2 on top Large & Mid Cap breakout stocks with exact target prices.",
-    "Punchy Web Story slide 3 on Small Cap & Penny stocks witnessing volume breakouts today.",
-    "Punchy Web Story slide 4 on 9:15 AM 15-Minute Opening Range Breakout (ORB) + VWAP rule."
+    "Takeaway 1 on Nifty 50 & Bank Nifty intraday support and resistance levels.",
+    "Takeaway 2 on top Large & Mid Cap active movers.",
+    "Takeaway 3 on Small Cap & Micro-Cap volume leaders.",
+    "Takeaway 4 on 15-Minute Opening Range Breakout (ORB) + VWAP discipline."
   ],
   "seo_article_sections": [
     {{
-      "heading": "Nifty 50 & Bank Nifty Intraday Technical Setup & VWAP Levels ({today_str})",
-      "body": "140-160 words of 100% original technical commentary in English analyzing index support/resistance, institutional order flow, and sector rotation."
+      "heading": "Nifty 50 & Bank Nifty Technical Setup and Pivot Levels ({today_str})",
+      "body": "130-155 words of clear technical commentary analyzing index support/resistance, VWAP confirmation, and sector participation."
     }},
     {{
-      "heading": "How to Trade Large Cap, Mid Cap & Penny Breakout Stocks Using 15-Min ORB",
-      "body": "140-160 words in English explaining how traders combine the 15-minute Opening Range Breakout (ORB) with VWAP and strict S1 stop-loss discipline across today's top movers."
+      "heading": "How Traders Read 15-Min ORB, VWAP, and Pivot Levels (S1, R1, R2)",
+      "body": "130-155 words educational explanation of how traders combine 9:15-9:30 AM opening range, relative volume, and S1/R1/R2 zones while managing intraday risk."
     }}
   ],
   "faqs": [
     {{
-      "q": "Which are the best intraday stocks to watch today ({today_str}) on NSE and BSE?",
-      "a": "Direct 2-sentence answer in English naming today's top Large Cap, Mid Cap, and Small Cap movers with their exact breakout (R1) and target (R2) levels."
+      "q": "Which stocks are on the intraday watchlist for {today_str}?",
+      "a": "Direct 2-sentence factual answer naming today's active Large Cap, Mid Cap, and Small Cap movers and noting their key S1/R1 levels."
     }},
     {{
-      "q": "What are the key Nifty 50 and Bank Nifty support and resistance levels for today?",
-      "a": "Direct 2-sentence answer in English citing the exact spot, Support (S1), and Resistance (R1) levels."
+      "q": "What are the key Nifty 50 and Bank Nifty support and resistance levels today?",
+      "a": "Direct 2-sentence factual answer citing the exact spot, Support (S1), and Resistance (R1) levels."
     }},
     {{
-      "q": "Which high-volume penny stocks are in focus for intraday trading today?",
-      "a": "Direct answer in English naming today's top penny stocks from the screener along with risk-management rules."
-    }},
-    {{
-      "q": "Where can I check the official list of BSE companies declaring quarterly results today?",
-      "a": "Direct answer in English noting that {len(upcoming_today)} companies are scheduled on the BSE Forthcoming Results calendar today."
+      "q": "How many BSE companies are scheduled to announce results on {today_str}?",
+      "a": "Direct factual answer stating {len(upcoming_today)} companies appear on today's BSE forthcoming results schedule."
     }}
   ]
 }}
@@ -801,88 +720,88 @@ Return ONLY a valid JSON object with this exact structure:
             except Exception:
                 pass
 
-    # Smart Fallback if API is busy
     return {
+        "meta_description": f"Intraday Watchlist ({today_str}): Track Nifty 50 & Bank Nifty support/resistance levels plus active Large, Mid, Small Cap & Penny stock pivot zones.",
         "seo_lead_summary": (
-            f"Best Intraday Stocks to Buy Today ({today_str}) & Nifty 50 Support Resistance: Explore our algorithmic "
-            f"pre-open and morning momentum screener covering Large Cap, Mid Cap, Small Cap, and High-Volume Penny Stocks "
-            f"with exact Support (S1), Breakout (R1), and Target (R2) levels alongside today's BSE Earnings Calendar."
+            f"Intraday Market Watchlist & Pivot Levels ({today_str}): Track key Support (S1), Resistance (R1), and R2 levels across "
+            f"Nifty 50, Bank Nifty, and 16 active Large Cap, Mid Cap, Small Cap, and high-volume micro-cap counters alongside today's BSE earnings calendar."
         ),
         "key_highlights": [
-            f"Index Pulse ({today_str}): {idx_txt or 'Nifty 50 and Bank Nifty trade near key pivot zones with active institutional volume.'}",
-            f"Large & Mid Cap Leaders: Strong intraday momentum observed in {lc_txt or 'frontline Nifty counters'} and {mc_txt or 'mid-cap breakouts'}.",
-            f"Small Cap & Penny Radar: High relative volume spotted in {sc_txt or 'small-cap movers'} and {pn_txt or 'micro-cap counters'}.",
-            f"BSE Earnings Catalyst: A total of {len(upcoming_today)} BSE-listed companies are scheduled to declare financial results today.",
+            f"Index Pulse ({today_str}): {idx_txt or 'Nifty 50 and Bank Nifty trade near key intraday pivot zones.'}",
+            f"Large & Mid Cap Active Counters: Momentum tracked in {lc_txt or 'frontline Nifty stocks'} and {mc_txt or 'active mid-caps'}.",
+            f"Small Cap & Penny Watch: Active volume observed in {sc_txt or 'small-cap movers'} and {pn_txt or 'sub-₹55 counters'}.",
+            f"BSE Earnings Calendar: {len(upcoming_today)} BSE-listed companies are scheduled to declare results today.",
         ],
         "web_story_hook": [
-            f"Intraday Watchlist ({today_str}): Top Large, Mid, Small Cap & Penny breakouts!",
-            f"Index Radar: {idx_txt or 'Track Nifty 50 & Bank Nifty S1 Support and R1 Resistance levels.'}",
-            f"Calculated Support (S1), Breakout (R1) & Target (R2) levels for 16 active stocks.",
-            f"Trade Discipline: 15-Minute Opening Range Breakout (ORB) + VWAP confirmation.",
+            f"Intraday Watchlist ({today_str}): 16 active stocks across Large, Mid, Small Cap & Penny segments.",
+            f"Index Levels: {idx_txt or 'Track Nifty 50 & Bank Nifty S1 Support and R1 Resistance.'}",
+            "Calculated S1, R1 & R2 technical pivot zones for educational tracking.",
+            "Rule of Thumb: Confirm price action with 15-Min ORB and VWAP volume.",
         ],
         "seo_article_sections": [
             {
-                "heading": f"Nifty 50 & Bank Nifty Intraday Technical Setup & VWAP Levels ({today_str})",
+                "heading": f"Nifty 50 & Bank Nifty Technical Setup and Pivot Levels ({today_str})",
                 "body": (
-                    f"During the {today_str} trading session, market participants are closely tracking institutional volume across frontline indices. "
-                    f"Sustaining above the morning Volume Weighted Average Price (VWAP) and clearing Resistance (R1) opens room toward secondary upside targets, "
-                    f"while Support (S1) acts as the primary risk-management threshold for intraday traders."
+                    f"In today's ({today_str}) session, intraday participants monitor whether frontline indices hold above their morning "
+                    f"Volume Weighted Average Price (VWAP). Holding above Resistance (R1) often reflects sustained institutional buying, "
+                    f"whereas a slip below Support (S1) signals caution and potential intraday consolidation."
                 ),
             },
             {
-                "heading": "How to Trade Large Cap, Mid Cap & Penny Breakout Stocks Using 15-Min ORB",
+                "heading": "How Traders Read 15-Min ORB, VWAP, and Pivot Levels (S1, R1, R2)",
                 "body": (
-                    "The 15-Minute Opening Range Breakout (ORB) remains one of the most reliable quantitative setups on NSE and BSE. Traders wait for the "
-                    "9:15 AM to 9:30 AM candle range to form, entering only when price breaks above R1 with 2x relative volume while holding above VWAP."
+                    "The 15-Minute Opening Range Breakout (ORB) tracks the high and low formed between 9:15 AM and 9:30 AM IST. "
+                    "Traders often compare this range against mathematical pivot zones (S1, R1, R2) and relative volume spikes to evaluate "
+                    "momentum strength while strictly defining risk limits."
                 ),
             },
         ],
         "faqs": [
             {
-                "q": f"Which are the best intraday stocks to watch today ({today_str}) on NSE and BSE?",
-                "a": f"Today's top algorithmic momentum picks include {lc_txt} in Large Cap and {mc_txt} in Mid Cap with defined S1 support and R2 target zones.",
+                "q": f"Which stocks are on the intraday watchlist for {today_str}?",
+                "a": f"Active movers screened today include {lc_txt} in Large Cap and {mc_txt} in Mid Cap with defined S1 support and R1/R2 resistance levels.",
             },
             {
-                "q": "What are the key Nifty 50 and Bank Nifty support and resistance levels for today?",
-                "a": f"Current index pulse shows {idx_txt or 'Nifty 50 and Bank Nifty trading near critical intraday pivot bands'}.",
+                "q": "What are the key Nifty 50 and Bank Nifty support and resistance levels today?",
+                "a": f"Current index pulse indicates {idx_txt or 'Nifty 50 and Bank Nifty trading near key intraday pivot levels'}.",
             },
             {
-                "q": "Which high-volume penny stocks are in focus for intraday trading today?",
-                "a": f"Active low-priced counters on today's volume radar include {pn_txt or 'selected BSE micro-cap movers under ₹55'}.",
-            },
-            {
-                "q": "Where can I check the official BSE Forthcoming Results calendar for today?",
-                "a": f"A total of {len(upcoming_today)} companies are scheduled to declare results today; you can verify the live list on the official BSE Forthcoming Results page.",
+                "q": f"How many BSE companies are scheduled to announce results on {today_str}?",
+                "a": f"A total of {len(upcoming_today)} companies are listed on today's BSE forthcoming results calendar.",
             },
         ],
     }
 
 
 # ==========================================
-# 7. 5-LANGUAGE SWITCHER PANELS & TABLE BUILDERS
+# 7. THEME-SYNCED 3-LANGUAGE PANELS & TABLES
 # ==========================================
-def _render_top_intro_panel_html(lang_code, summary_label, highlight_label, badge_title, lead_txt, high_list, hooks_list):
+def _render_top_intro_panel_html(lang_code, is_default, summary_label, highlight_label, badge_title, lead_txt, high_list, hooks_list):
+    disp = "block" if is_default else "none"
+    hid = "" if is_default else ' hidden="hidden"'
     high_li = "".join(f"<li style='margin-bottom:8px; color:#1e293b; line-height:1.65;'>{html.escape(str(k))}</li>" for k in high_list if k)
     hook_li = "".join(f"<li style='margin-bottom:8px;'>{html.escape(str(h))}</li>" for h in hooks_list if h)
 
     return f"""
-    <div class="mm-top-panel mm-top-{lang_code}" lang="{lang_code}">
+    <div class="mm-lang-sec" data-mm-lang="{lang_code}" lang="{lang_code}" style="display:{disp};"{hid}>
       <p style="font-size: 15.5px; line-height: 1.75; color: #0f172a; background: #f8fafc; padding: 14px 16px; border-radius: 10px; border: 1px solid #cbd5e1; border-left: 5px solid #2563eb; margin-bottom: 16px;">
-        <strong>{summary_label}:</strong> {html.escape(str(lead_txt))}
+        <strong>{html.escape(summary_label)}:</strong> {html.escape(str(lead_txt))}
       </p>
       <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-left: 5px solid #16a34a; border-radius: 10px; padding: 14px 18px; margin-bottom: 18px;">
-        <h2 style="margin: 0 0 8px 0; font-size: 17.5px; color: #0f172a;">📌 {highlight_label}</h2>
+        <h2 style="margin: 0 0 8px 0; font-size: 17.5px; color: #0f172a;">📌 {html.escape(highlight_label)}</h2>
         <ul style="margin: 0; padding-left: 18px; font-size: 14.5px; font-weight: 500;">{high_li}</ul>
       </div>
       <div style="background: linear-gradient(135deg, #1e3a8a, #2563eb); color: white; border-radius: 14px; padding: 16px 18px; margin-bottom: 20px; box-shadow: 0 4px 12px rgba(37, 99, 235, 0.2);">
-        <h3 style="margin: 0 0 10px 0; font-size: 17px; border-bottom: 1px solid #93c5fd; padding-bottom: 6px; color: white;">⚡ {badge_title}</h3>
+        <h3 style="margin: 0 0 10px 0; font-size: 17px; border-bottom: 1px solid #93c5fd; padding-bottom: 6px; color: white;">⚡ {html.escape(badge_title)}</h3>
         <ul style="margin: 0; padding-left: 18px; font-size: 14px; font-weight: 500; line-height: 1.65;">{hook_li}</ul>
       </div>
     </div>
     """
 
 
-def _render_bottom_analysis_panel_html(lang_code, faq_label, sections_list, faqs_list):
+def _render_bottom_analysis_panel_html(lang_code, is_default, faq_label, sections_list, faqs_list):
+    disp = "block" if is_default else "none"
+    hid = "" if is_default else ' hidden="hidden"'
     sec_html = ""
     for s in sections_list:
         if s.get("body"):
@@ -902,10 +821,10 @@ def _render_bottom_analysis_panel_html(lang_code, faq_label, sections_list, faqs
             )
 
     return f"""
-    <div class="mm-bot-panel mm-bot-{lang_code}" lang="{lang_code}">
+    <div class="mm-lang-sec" data-mm-lang="{lang_code}" lang="{lang_code}" style="display:{disp};"{hid}>
       {sec_html}
       <div style="margin: 22px 0;">
-        <h3 style="font-size: 18px; color: #0f172a; margin-bottom: 12px;">❓ {faq_label}</h3>
+        <h2 style="font-size: 18px; color: #0f172a; margin-bottom: 12px;">❓ {html.escape(faq_label)}</h2>
         {faq_html}
       </div>
     </div>
@@ -927,7 +846,7 @@ def build_category_table_html(cat_title, cat_desc, stocks_list, badge_color="#1e
             <td style="padding: 9px 4px; text-align: right; font-weight: 700; color: {col}; white-space: nowrap;">{sign}{html.escape(s['pChange'])}%</td>
             <td style="padding: 9px 4px; text-align: right; color: #dc2626; white-space: nowrap;">{html.escape(lv['support'])}</td>
             <td style="padding: 9px 4px; text-align: right; color: #1d4ed8; font-weight: 600; white-space: nowrap;">{html.escape(lv['resistance'])}</td>
-            <td style="padding: 9px 4px; text-align: right; color: #15803d; font-weight: 700; white-space: nowrap;">{html.escape(lv['target'])}</td>
+            <td style="padding: 9px 4px; text-align: right; color: #15803d; font-weight: 700; white-space: nowrap;">{html.escape(lv['r2'])}</td>
         </tr>
         """
     return f"""
@@ -942,8 +861,8 @@ def build_category_table_html(cat_title, cat_desc, stocks_list, badge_color="#1e
                         <th style="padding: 8px 4px; text-align: right; white-space: nowrap;">CMP</th>
                         <th style="padding: 8px 4px; text-align: right; white-space: nowrap;">% Move</th>
                         <th style="padding: 8px 4px; text-align: right; white-space: nowrap;">Support (S1)</th>
-                        <th style="padding: 8px 4px; text-align: right; white-space: nowrap;">Breakout (R1)</th>
-                        <th style="padding: 8px 4px; text-align: right; white-space: nowrap;">Target (R2)</th>
+                        <th style="padding: 8px 4px; text-align: right; white-space: nowrap;">Pivot (R1)</th>
+                        <th style="padding: 8px 4px; text-align: right; white-space: nowrap;">Resistance (R2)</th>
                     </tr>
                 </thead>
                 <tbody>{rows}</tbody>
@@ -954,24 +873,103 @@ def build_category_table_html(cat_title, cat_desc, stocks_list, badge_color="#1e
 
 
 # ==========================================
-# 8. BLOGGER, SITEMAP PING & TELEGRAM PUBLISHING
+# 8. SMART UNIQUE-TITLE BLOGGER PUBLISHER & TELEGRAM
 # ==========================================
-def ping_search_engines():
-    sitemap_url = f"{BLOG_BASE_URL}/sitemap.xml"
-    for ping_url in [
-        f"https://www.google.com/ping?sitemap={urllib.parse.quote(sitemap_url)}",
-        f"https://www.bing.com/ping?sitemap={urllib.parse.quote(sitemap_url)}",
-    ]:
-        try:
-            requests.get(ping_url, timeout=8)
-        except Exception:
-            pass
+def _norm_title(text):
+    return " ".join(re.findall(r"[a-z0-9]+", html.unescape(str(text or "")).lower()))
 
 
-def post_to_blogger_api(title, html_content):
+def is_title_similar(candidate, existing_titles):
+    c_norm = _norm_title(candidate)
+    c_words = set(c_norm.split())
+    if not c_norm:
+        return True
+    for old in existing_titles:
+        o_norm = _norm_title(old)
+        if not o_norm:
+            continue
+        if c_norm == o_norm or (len(c_norm) > 25 and c_norm[:40] == o_norm[:40]):
+            return True
+        o_words = set(o_norm.split())
+        if c_words and o_words:
+            overlap = len(c_words & o_words) / max(len(c_words), len(o_words))
+            if overlap >= 0.72:
+                return True
+    return False
+
+
+def fetch_recent_blog_titles(access_token, max_results=40):
+    try:
+        url = f"https://www.googleapis.com/blogger/v3/blogs/{BLOG_ID}/posts?maxResults={max_results}&fields=items(title)"
+        res = requests.get(url, headers={"Authorization": f"Bearer {access_token}"}, timeout=15)
+        if res.status_code == 200:
+            return [item.get("title", "") for item in res.json().get("items", []) if item.get("title")]
+    except Exception:
+        pass
+    return []
+
+
+def get_session_tag():
+    hr = get_ist_now().hour
+    if hr < 11:
+        return "Pre-Open & Morning"
+    if hr < 14:
+        return "Mid-Day Session"
+    if hr < 16:
+        return "Afternoon Breakout"
+    return "Post-Market Setup"
+
+
+def ensure_unique_intraday_title(proposed_title, existing_titles, top_names, today_str):
+    if not is_title_similar(proposed_title, existing_titles):
+        return proposed_title
+
+    log.info("🔄 Similar title found -> generating fresh unique Intraday title...")
+    session_lbl = get_session_tag()
+    n_list = [str(x).strip() for x in (top_names or []) if str(x).strip()]
+    s1 = n_list[0] if len(n_list) > 0 else "Nifty 50"
+    s2 = n_list[1] if len(n_list) > 1 else "Bank Nifty"
+    s3 = n_list[2] if len(n_list) > 2 else "Midcap Movers"
+
+    recent_block = "\n".join(f"- {t}" for t in existing_titles[:15])
+    prompt = (
+        f"Write 1 completely unique, factual English intraday stock market headline (under 82 chars) "
+        f"for {today_str} ({session_lbl}) featuring {s1}, {s2}, {s3} and Nifty 50 pivot levels.\n"
+        f"MUST be different in wording from ALL these recent titles:\n{recent_block}\n"
+        f"Return ONLY the headline, no quotes."
+    )
+    resp = call_ai_api(prompt)
+    if resp and getattr(resp, "text", None):
+        ai_t = clean_md(resp.text.replace('"', "").splitlines()[0])
+        if len(ai_t) >= 20 and not is_title_similar(ai_t, existing_titles):
+            return ai_t[:110]
+
+    candidates = [
+        f"Intraday Watchlist ({session_lbl}, {today_str}): {s1}, {s2} & Nifty Levels",
+        f"Nifty 50 & Bank Nifty Pivot Levels ({today_str}): {s1}, {s3} in Focus",
+        f"{session_lbl} Market Movers ({today_str}): {s1}, {s2}, {s3} Key S1/R1 Zones",
+        f"NSE/BSE Active Stocks Radar ({today_str}): {s2}, {s3} & Large-Midcap Levels",
+    ]
+    for cand in candidates:
+        if not is_title_similar(cand, existing_titles):
+            return cand[:110]
+
+    for num in range(2, 20):
+        cand = f"Intraday Technical Watchlist — Update {num} ({today_str}): {s1}, {s2}"
+        if not is_title_similar(cand, existing_titles):
+            return cand[:110]
+    return f"{proposed_title[:88]} ({get_ist_now().strftime('%I:%M %p')})"
+
+
+def post_to_blogger_api(title, html_content, labels, meta_desc, top_names, today_str):
     if not all([CLIENT_ID, CLIENT_SECRET, REFRESH_TOKEN]):
         log.error("GitHub Secrets માં Blogger API Keys સેટ નથી!")
-        return ""
+        return "", title
+
+    clean_labels = [lb for lb in labels if lb in APPROVED_LABELS][:3] or ["INTRADAY", "MARKET NEWS"]
+    clean_meta = re.sub(r"\s+", " ", html.unescape(meta_desc or "")).strip()
+    if len(clean_meta) > 152:
+        clean_meta = clean_meta[:149].rsplit(" ", 1)[0] + "..."
 
     token_url = "https://oauth2.googleapis.com/token"
     payload = {
@@ -985,34 +983,46 @@ def post_to_blogger_api(title, html_content):
             res = requests.post(token_url, data=payload, timeout=15)
             if res.status_code == 200:
                 access_token = res.json().get("access_token")
+                existing_titles = fetch_recent_blog_titles(access_token, max_results=40)
+                final_title = ensure_unique_intraday_title(title, existing_titles, top_names, today_str)
+
+                if final_title != title:
+                    html_content = html_content.replace(html.escape(title, quote=True), html.escape(final_title, quote=True))
+                    html_content = html_content.replace(html.escape(title), html.escape(final_title))
+                    html_content = html_content.replace(title, final_title)
+
                 api_url = f"https://www.googleapis.com/blogger/v3/blogs/{BLOG_ID}/posts/"
                 headers = {"Authorization": f"Bearer {access_token}", "Content-Type": "application/json"}
                 post_data = {
-                    "title": title[:140],
+                    "title": final_title[:115],
                     "content": html_content,
-                    "labels": ["INTRADAY", "MARKET NEWS", "STOCK RESULT"],
+                    "labels": clean_labels,
+                    "customMetaData": clean_meta,
                 }
                 post_res = requests.post(api_url, json=post_data, headers=headers, timeout=20)
+                if post_res.status_code == 400 and "customMetaData" in post_res.text:
+                    post_data.pop("customMetaData", None)
+                    post_res = requests.post(api_url, json=post_data, headers=headers, timeout=20)
+
                 if post_res.status_code in [200, 201]:
                     blog_url = post_res.json().get("url", "")
-                    log.info("✅ Intraday પોસ્ટ લાઈવ થઈ ગઈ: %s", blog_url)
-                    ping_search_engines()
-                    return blog_url
+                    log.info("✅ Intraday પોસ્ટ લાઈવ થઈ ગઈ: %s | Title: %s | Labels: %s", blog_url, final_title, clean_labels)
+                    return blog_url, final_title
                 elif post_res.status_code == 429:
                     wait_s = 25 * (attempt + 1)
                     log.warning("⚠️ Blogger 429 Rate Limit. Waiting %ds...", wait_s)
                     time.sleep(wait_s)
                     continue
                 else:
-                    log.warning("Blogger API Error: %s", post_res.text[:200])
-                    return ""
+                    log.warning("Blogger API Error: %s", post_res.text[:250])
+                    return "", final_title
             else:
                 log.warning("OAuth Token Error: %s", res.text[:200])
-                return ""
+                return "", title
         except Exception as e:
             log.warning("API Error: %s", e)
             time.sleep(10)
-    return ""
+    return "", title
 
 
 def send_telegram_message(text_msg, chart_url=""):
@@ -1069,6 +1079,7 @@ def run_intraday_bot():
     ist_now = get_ist_now()
     today_str = ist_now.strftime("%d %b %Y")
     iso_date = ist_now.strftime("%Y-%m-%dT%H:%M:%S+05:30")
+    display_time = ist_now.strftime("%B %d, %Y | %I:%M %p IST")
 
     index_pulse = get_index_morning_pulse()
     categorized = get_categorized_intraday_stocks()
@@ -1079,58 +1090,54 @@ def run_intraday_bot():
         s["name"].split()[0]
         for s in (categorized["large_cap"][:1] + categorized["mid_cap"][:1] + categorized["small_cap"][:1])
     ]
-    # High-Search-Volume SEO Title for #1 Google Ranking
     if top_picks_names:
-        post_title = f"Best Intraday Stocks to Buy Today ({today_str}): {', '.join(top_picks_names)} Target & Nifty Levels"
+        post_title = f"Intraday Stocks to Watch ({today_str}): {', '.join(top_picks_names)} Pivot & Nifty Levels"
     else:
-        post_title = f"Best Intraday Stocks to Buy Today ({today_str}): Nifty 50 Support Resistance & Breakout Picks"
+        post_title = f"Intraday Stocks to Watch ({today_str}): Nifty 50 Support Resistance & Active Movers"
     post_title = post_title[:110]
 
     seed_val = int(hashlib.md5((today_str + post_title).encode("utf-8")).hexdigest()[:6], 16)
-    uid = str(seed_val)[:5]
-    image_prompt = f"modern 3d indian stock market trading screen candlestick breakout green arrows financial analytics {today_str}"
-    thumb_url = (
-        f"https://image.pollinations.ai/prompt/{urllib.parse.quote(image_prompt)}"
-        f"?width=1200&height=675&seed={seed_val}&nologo=true"
-    )
+    uid = str(seed_val)[:6]
 
     movers_chart_url = generate_intraday_movers_chart(categorized, today_str)
-    trending_kws = fetch_live_intraday_google_keywords(top_picks_names)
+    # Use reliable QuickChart movers chart as primary hero image if available (guarantees thumbnail never breaks on Blogger!)
+    fallback_thumb = (
+        f"https://image.pollinations.ai/prompt/indian%20stock%20market%20candlestick%20chart%20clean%20navy%20green%20{urllib.parse.quote(today_str)}"
+        f"?width=1200&height=675&seed={seed_val}&nologo=true"
+    )
+    thumb_url = movers_chart_url or fallback_thumb
 
-    log.info("Generating AI Intraday SEO Pack using Gemini 3.5 Flash-Lite...")
-    ai_pack = generate_ai_intraday_seo_pack(today_str, index_pulse, categorized, upcoming_today, trending_kws)
+    log.info("Generating AI Intraday Editorial Pack...")
+    ai_pack = generate_ai_intraday_seo_pack(today_str, index_pulse, categorized, upcoming_today)
 
+    meta_desc = ai_pack.get("meta_description") or ai_pack["seo_lead_summary"]
     lead_en = ai_pack["seo_lead_summary"]
     highlights_en = ai_pack["key_highlights"]
     hooks_en = ai_pack["web_story_hook"]
     sections_en = ai_pack["seo_article_sections"]
     faqs_en = ai_pack["faqs"]
 
-    log.info("Generating 5-Language Switcher Packs (Gujarati, Hindi, English, Telugu, Tamil)...")
+    log.info("Building clean 3-language packs (GU, EN, HI)...")
     lang_packs = build_multilang_pack(lead_en, highlights_en, hooks_en, sections_en, faqs_en)
 
-    top_gu = _render_top_intro_panel_html("gu", "સારાંશ (Executive Summary)", "આજના ઇન્ટ્રાડે માર્કેટની મુખ્ય હાઇલાઇટ્સ", f"ઇન્ટ્રાડે ક્વિક હાઇલાઇટ્સ ({today_str} - ગુજરાતી)", lang_packs["gu"]["lead"], lang_packs["gu"]["highlights"], lang_packs["gu"]["hooks"])
-    top_hi = _render_top_intro_panel_html("hi", "सारांश (Executive Summary)", "आज के इंट्राडे मार्केट की प्रमुख हाइलाइट्स", f"इंट्राडे मुख्य हाइलाइट्स ({today_str} - हिंदी)", lang_packs["hi"]["lead"], lang_packs["hi"]["highlights"], lang_packs["hi"]["hooks"])
-    top_en = _render_top_intro_panel_html("en", "Executive Summary", "Key Intraday Highlights for Traders", f"Intraday Quick Takeaways ({today_str} Web Story)", lead_en, highlights_en, hooks_en)
-    top_te = _render_top_intro_panel_html("te", "సారాంశం (Executive Summary)", "నేటి ఇంట్రాడే మార్కెట్ ముఖ్యాంశాలు", f"ఇంట్రాడే ముఖ్యాంశాలు ({today_str} - తెలుగు)", lang_packs["te"]["lead"], lang_packs["te"]["highlights"], lang_packs["te"]["hooks"])
-    top_ta = _render_top_intro_panel_html("ta", "சுருக்கம் (Executive Summary)", "இன்றைய இன்ட்ராடே சந்தை சிறப்பம்சங்கள்", f"இன்ட்ராடே சுருக்கம் ({today_str} - தமிழ்)", lang_packs["ta"]["lead"], lang_packs["ta"]["highlights"], lang_packs["ta"]["hooks"])
+    top_gu = _render_top_intro_panel_html("gu", True, "સારાંશ (Executive Summary)", "આજના ઇન્ટ્રાડે માર્કેટની મુખ્ય હાઇલાઇટ્સ", f"ઇન્ટ્રાડે ક્વિક હાઇલાઇટ્સ ({today_str})", lang_packs["gu"]["lead"], lang_packs["gu"]["highlights"], lang_packs["gu"]["hooks"])
+    top_en = _render_top_intro_panel_html("en", False, "Executive Summary", "Key Intraday Highlights for Traders", f"Intraday Quick Takeaways ({today_str})", lang_packs["en"]["lead"], lang_packs["en"]["highlights"], lang_packs["en"]["hooks"])
+    top_hi = _render_top_intro_panel_html("hi", False, "सारांश (Executive Summary)", "आज के इंट्राडे मार्केट की प्रमुख हाइलाइट्स", f"इंट्राडे मुख्य हाइलाइट्स ({today_str})", lang_packs["hi"]["lead"], lang_packs["hi"]["highlights"], lang_packs["hi"]["hooks"])
 
-    bot_gu = _render_bottom_analysis_panel_html("gu", "ઇન્ટ્રાડે ટ્રેડિંગ વિશે વારંવાર પૂછાતા પ્રશ્નો (FAQs)", lang_packs["gu"]["sections"], lang_packs["gu"]["faqs"])
-    bot_hi = _render_bottom_analysis_panel_html("hi", "इंट्राडे ट्रेडिंग से जुड़े महत्वपूर्ण प्रश्न (FAQs)", lang_packs["hi"]["sections"], lang_packs["hi"]["faqs"])
-    bot_en = _render_bottom_analysis_panel_html("en", f"Frequently Asked Questions (Intraday FAQs - {today_str})", sections_en, faqs_en)
-    bot_te = _render_bottom_analysis_panel_html("te", "తరచుగా అడిగే ప్రశ్నలు (FAQs)", lang_packs["te"]["sections"], lang_packs["te"]["faqs"])
-    bot_ta = _render_bottom_analysis_panel_html("ta", "அடிக்கடி கேட்கப்படும் கேள்விகள் (FAQs)", lang_packs["ta"]["sections"], lang_packs["ta"]["faqs"])
+    bot_gu = _render_bottom_analysis_panel_html("gu", True, "ઇન્ટ્રાડે ટ્રેડિંગ વિશે વારંવાર પૂછાતા પ્રશ્નો (FAQs)", lang_packs["gu"]["sections"], lang_packs["gu"]["faqs"])
+    bot_en = _render_bottom_analysis_panel_html("en", False, f"Frequently Asked Questions (Intraday FAQs - {today_str})", lang_packs["en"]["sections"], lang_packs["en"]["faqs"])
+    bot_hi = _render_bottom_analysis_panel_html("hi", False, "इंट्राडे ट्रेडिंग से जुड़े प्रश्न (FAQs)", lang_packs["hi"]["sections"], lang_packs["hi"]["faqs"])
 
-    # Universal Data Tables (Index Pulse, 4 Stock Segments, Corporate Filings, BSE Calendar)
     index_html = ""
     if index_pulse:
         idx_rows = ""
         for ip in index_pulse:
+            chg_col = "#dc2626" if ip.get("diff_num", 0) < 0 else "#16a34a"
             idx_rows += f"""
             <tr style="border-bottom: 1px solid #e2e8f0;">
                 <td style="padding: 9px 6px; font-weight: 700; color: #0f172a; white-space: nowrap;">{html.escape(ip['name'])}</td>
                 <td style="padding: 9px 6px; text-align: right; font-weight: 600; white-space: nowrap;">{html.escape(ip['level'])}</td>
-                <td style="padding: 9px 6px; text-align: right; color: #16a34a; font-weight: 600; white-space: nowrap;">{html.escape(ip['change'])}</td>
+                <td style="padding: 9px 6px; text-align: right; color: {chg_col}; font-weight: 600; white-space: nowrap;">{html.escape(ip['change'])}</td>
                 <td style="padding: 9px 6px; text-align: right; color: #dc2626; font-weight: 600; white-space: nowrap;">{html.escape(ip['support'])}</td>
                 <td style="padding: 9px 6px; text-align: right; color: #2563eb; font-weight: 600; white-space: nowrap;">{html.escape(ip['resistance'])}</td>
             </tr>
@@ -1153,28 +1160,19 @@ def run_intraday_bot():
         </div>
         """
 
-    large_table = build_category_table_html("🏛️ 1. Large Cap Intraday Shares", "High-liquidity Nifty 50 frontline movers:", categorized.get("large_cap", []), "#0f172a")
-    mid_table = build_category_table_html("📈 2. Mid Cap Intraday Shares", "High-beta mid-cap breakout counters:", categorized.get("mid_cap", []), "#1e3a8a")
-    small_table = build_category_table_html("⚡ 3. Small Cap Intraday Shares", "Small-cap relative volume leaders:", categorized.get("small_cap", []), "#065f46")
-    penny_table = build_category_table_html("💎 4. High-Volume Penny Stocks", "Low-priced micro-cap counters (Under ₹55):", categorized.get("penny", []), "#7c2d12")
-
-    chart_block = (
-        f'<figure style="margin: 20px 0 24px 0; text-align: center;">'
-        f'<img src="{movers_chart_url}" alt="Top Intraday Stocks Momentum Chart {today_str}" width="720" height="380" loading="lazy" style="max-width: 100%; height: auto; border-radius: 10px; border: 1px solid #e2e8f0;" />'
-        f'<figcaption style="font-size: 12px; color: #64748b; margin-top: 6px;">Segment-Wise Intraday Momentum Leaders (%) | MarketMunafa</figcaption>'
-        f'</figure>'
-        if movers_chart_url else ""
-    )
+    large_table = build_category_table_html("🏛️ 1. Large Cap Active Movers", "High-liquidity Nifty 50 frontline counters:", categorized.get("large_cap", []), "#0f172a")
+    mid_table = build_category_table_html("📈 2. Mid Cap Active Movers", "High-beta mid-cap counters:", categorized.get("mid_cap", []), "#1e3a8a")
+    small_table = build_category_table_html("⚡ 3. Small Cap Active Movers", "Small-cap relative volume leaders:", categorized.get("small_cap", []), "#065f46")
+    penny_table = build_category_table_html("💎 4. High-Volume Micro-Cap / Penny Stocks", "Active counters under ₹55:", categorized.get("penny", []), "#7c2d12")
 
     segments_html = f"""
     <h2 style="font-size: 19.5px; color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 8px; margin-top: 24px;">
-        🚀 Segment-Wise Intraday Breakout Stocks (Large, Mid, Small Cap &amp; Penny)
+        🚀 Segment-Wise Intraday Watchlist (Large, Mid, Small Cap &amp; Penny)
     </h2>
     {large_table}
     {mid_table}
     {small_table}
     {penny_table}
-    {chart_block}
     """
 
     anticipated_html = ""
@@ -1183,13 +1181,13 @@ def run_intraday_bot():
         for idx, item in enumerate(anticipated, 1):
             cards += f"""
             <div style="background: #f8fafc; border-left: 4px solid #2563eb; border-radius: 8px; padding: 12px 14px; margin-bottom: 12px;">
-                <h3 style="margin: 0 0 4px 0; font-size: 16px; color: #1e3a8a;">{idx}. {html.escape(item['name'])} — Intraday Catalyst</h3>
+                <h3 style="margin: 0 0 4px 0; font-size: 16px; color: #1e3a8a;">{idx}. {html.escape(item['name'])} — Market Catalyst</h3>
                 <p style="margin: 0; font-size: 14px; color: #334155;">{html.escape(item['reason'])}</p>
             </div>
             """
         anticipated_html = f"""
         <h2 style="font-size: 19px; color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 8px; margin-top: 24px;">
-            🎯 Stocks in News &amp; Earnings Anticipation Watchlist
+            🎯 Stocks in News &amp; Earnings Watchlist
         </h2>
         {cards}
         """
@@ -1206,7 +1204,7 @@ def run_intraday_bot():
             """
         ann_html = f"""
         <h2 style="font-size: 19px; color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 8px; margin-top: 24px;">
-            📰 Official BSE Corporate Filings &amp; Order Wins
+            📰 Official BSE Corporate Filings &amp; Announcements
         </h2>
         {ann_cards}
         """
@@ -1214,17 +1212,17 @@ def run_intraday_bot():
     if upcoming_today:
         li_tags = "".join(f"<li style='margin-bottom:4px;'>{html.escape(c)}</li>" for c in upcoming_today[:35])
         upcoming_list_block = (
-            f"<p style='font-size:14.5px;color:#334155;'>A total of <strong>{len(upcoming_today)} BSE-listed companies</strong> are scheduled to approve their quarterly financial results today:</p>"
+            f"<p style='font-size:14.5px;color:#334155;'>A total of <strong>{len(upcoming_today)} BSE-listed companies</strong> are scheduled to declare their quarterly results today:</p>"
             f"<ol style='line-height:1.7;column-count:2;column-gap:18px;font-size:13.5px;color:#1e293b;margin-bottom:14px;'>{li_tags}</ol>"
         )
-        cal_heading = f"📅 BSE Earnings Calendar: {len(upcoming_today)} Companies Declaring Results Today ({today_str})"
+        cal_heading = f"📅 BSE Earnings Calendar: {len(upcoming_today)} Companies Today ({today_str})"
     else:
         upcoming_list_block = (
             f"<p style='font-size:14.5px;color:#334155;margin-bottom:12px;'>"
-            f"Traders tracking quarterly earnings reactions and board meeting outcomes for <strong>{today_str}</strong> can access the live schedule on the official BSE portal below:"
+            f"Verify live board meetings and quarterly earnings announcements for <strong>{today_str}</strong> on the official BSE portal below:"
             f"</p>"
         )
-        cal_heading = f"📅 Official BSE Forthcoming Results &amp; Board Meeting Calendar ({today_str})"
+        cal_heading = f"📅 Official BSE Forthcoming Results Calendar ({today_str})"
 
     upcoming_html = f"""
     <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 14px; padding: 16px; margin-top: 24px;">
@@ -1238,144 +1236,129 @@ def run_intraday_bot():
     </div>
     """
 
-    kw_badges = "".join(
-        f"<span style='display:inline-block; background:#f1f5f9; color:#334155; border:1px solid #cbd5e1; border-radius:20px; padding:4px 10px; font-size:12px; margin:3px;'>{html.escape(k)}</span>"
-        for k in trending_kws
+    faq_schema_list = [
+        {"@type": "Question", "name": clean_md(f["q"]), "acceptedAnswer": {"@type": "Answer", "text": clean_md(f["a"])}}
+        for f in faqs_en
+    ]
+    schema_json = json.dumps(
+        [
+            {
+                "@context": "https://schema.org",
+                "@type": "NewsArticle",
+                "headline": post_title,
+                "description": clean_md(meta_desc)[:160],
+                "image": [thumb_url],
+                "datePublished": iso_date,
+                "dateModified": iso_date,
+                "author": {"@type": "Organization", "name": "Market Munafa", "url": BLOG_BASE_URL},
+                "publisher": {"@type": "Organization", "name": "Market Munafa", "url": BLOG_BASE_URL},
+            },
+            {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": faq_schema_list},
+        ],
+        ensure_ascii=False,
     )
 
-    faq_schema_list = [{"@type": "Question", "name": f["q"], "acceptedAnswer": {"@type": "Answer", "text": f["a"]}} for f in faqs_en]
-    schema_json = json.dumps([
-        {
-            "@context": "https://schema.org",
-            "@type": "NewsArticle",
-            "headline": post_title,
-            "description": lead_en,
-            "image": [thumb_url],
-            "datePublished": iso_date,
-            "dateModified": iso_date,
-            "author": [{"@type": "Organization", "name": "MarketMunafa Equity Research Desk", "url": BLOG_BASE_URL}],
-            "publisher": {"@type": "Organization", "name": "MarketMunafa", "url": BLOG_BASE_URL},
-        },
-        {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": faq_schema_list},
-    ])
-
+    # Feature image placed BEFORE <!--more--> so Blogger ALWAYS displays a crisp thumbnail (never default 'B')
     b_html = f"""
-    <article itemscope itemtype="https://schema.org/NewsArticle" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 740px; margin: 0 auto; color: #1e293b; line-height: 1.7; box-sizing: border-box;">
-        <meta itemprop="headline" content="{html.escape(post_title)}" />
-        <div style="font-size: 12.5px; color: #64748b; margin-bottom: 12px; font-weight: 600;">
-            📅 Published on: <time itemprop="datePublished" datetime="{iso_date}">{today_str} (Morning Session IST)</time> | By <span itemprop="author">MarketMunafa Equity Research Desk</span>
-        </div>
-
+    <article id="mm-post-{uid}" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 760px; margin: 0 auto; color: #1e293b; line-height: 1.7; box-sizing: border-box;">
         <style>
-          .mm-lang-wrap-{uid} input[type="radio"] {{ display: none !important; }}
-          .mm-lang-bar-{uid} {{
-            display: flex; flex-wrap: wrap; gap: 6px; background: #eff6ff; padding: 10px;
-            border-radius: 12px; border: 1px solid #bfdbfe; margin-bottom: 16px; align-items: center;
+          #mm-post-{uid} .mm-langbar {{
+            display: flex; flex-wrap: wrap; gap: 7px; align-items: center;
+            background: #eff6ff; padding: 10px 12px; border-radius: 10px;
+            border: 1px solid #bfdbfe; margin-bottom: 16px;
           }}
-          .mm-lang-bar-{uid} label {{
-            cursor: pointer; padding: 7px 13px; border-radius: 20px; font-size: 13.5px; font-weight: 700;
-            background: #ffffff; color: #1e3a8a; border: 1px solid #93c5fd; transition: all 0.2s ease;
-            user-select: none; box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+          #mm-post-{uid} .mm-lbtn {{
+            cursor: pointer; padding: 6px 14px; border-radius: 20px; font-size: 13.5px; font-weight: 700;
+            background: #ffffff; color: #1e3a8a; border: 1px solid #93c5fd; transition: 0.2s;
           }}
-          .mm-lang-wrap-{uid} .mm-top-panel,
-          .mm-lang-wrap-{uid} .mm-bot-panel {{ display: none; }}
-          #mm-gu-{uid}:checked ~ .mm-lang-bar-{uid} label[for="mm-gu-{uid}"],
-          #mm-hi-{uid}:checked ~ .mm-lang-bar-{uid} label[for="mm-hi-{uid}"],
-          #mm-en-{uid}:checked ~ .mm-lang-bar-{uid} label[for="mm-en-{uid}"],
-          #mm-te-{uid}:checked ~ .mm-lang-bar-{uid} label[for="mm-te-{uid}"],
-          #mm-ta-{uid}:checked ~ .mm-lang-bar-{uid} label[for="mm-ta-{uid}"] {{
-            background: #1d4ed8 !important; color: #ffffff !important; border-color: #1e40af !important;
-            box-shadow: 0 3px 8px rgba(29, 78, 216, 0.3);
+          #mm-post-{uid} .mm-lbtn.active, #mm-post-{uid} .mm-lbtn:hover {{
+            background: #1d4ed8; color: #ffffff; border-color: #1e40af;
           }}
-          #mm-gu-{uid}:checked ~ .mm-top-panels-{uid} .mm-top-gu,
-          #mm-gu-{uid}:checked ~ .mm-bot-panels-{uid} .mm-bot-gu {{ display: block !important; }}
-          #mm-hi-{uid}:checked ~ .mm-top-panels-{uid} .mm-top-hi,
-          #mm-hi-{uid}:checked ~ .mm-bot-panels-{uid} .mm-bot-hi {{ display: block !important; }}
-          #mm-en-{uid}:checked ~ .mm-top-panels-{uid} .mm-top-en,
-          #mm-en-{uid}:checked ~ .mm-bot-panels-{uid} .mm-bot-en {{ display: block !important; }}
-          #mm-te-{uid}:checked ~ .mm-top-panels-{uid} .mm-top-te,
-          #mm-te-{uid}:checked ~ .mm-bot-panels-{uid} .mm-bot-te {{ display: block !important; }}
-          #mm-ta-{uid}:checked ~ .mm-top-panels-{uid} .mm-top-ta,
-          #mm-ta-{uid}:checked ~ .mm-bot-panels-{uid} .mm-bot-ta {{ display: block !important; }}
         </style>
 
-        <div class="mm-lang-wrap-{uid}">
-          <input type="radio" name="mm-lang-{uid}" id="mm-gu-{uid}" checked="checked" />
-          <input type="radio" name="mm-lang-{uid}" id="mm-hi-{uid}" />
-          <input type="radio" name="mm-lang-{uid}" id="mm-en-{uid}" />
-          <input type="radio" name="mm-lang-{uid}" id="mm-te-{uid}" />
-          <input type="radio" name="mm-lang-{uid}" id="mm-ta-{uid}" />
-
-          <div class="mm-lang-bar-{uid}">
-            <span style="font-size: 13px; font-weight: 700; color: #1e3a8a; margin-right: 4px;">🌐 ભાષા બદલો / Language:</span>
-            <label for="mm-gu-{uid}">🇮🇳 ગુજરાતી</label>
-            <label for="mm-hi-{uid}">🇮🇳 हिन्दी</label>
-            <label for="mm-en-{uid}">🌐 English</label>
-            <label for="mm-te-{uid}">🇮🇳 తెలుగు</label>
-            <label for="mm-ta-{uid}">🇮🇳 தமிழ்</label>
-          </div>
-
-          <!-- STEP 1: TEXT & HIGHLIGHTS FIRST IN SELECTED LANGUAGE -->
-          <div class="mm-top-panels-{uid}">
-            {top_gu}
-            {top_hi}
-            {top_en}
-            {top_te}
-            {top_ta}
-          </div>
-
-          <!--more-->
-
-          <!-- STEP 2: FEATURE IMAGE AFTER INTRO TEXT & HIGHLIGHTS -->
-          <figure style="text-align:center; margin: 0 0 22px 0;">
-            <img itemprop="image" src="{thumb_url}" alt="{html.escape(post_title)}" width="1200" height="675" fetchpriority="high" style="width:100%; height:auto; border-radius:12px; aspect-ratio: 16/9; object-fit: cover;" />
-            <figcaption style="font-size: 12px; color: #64748b; margin-top: 6px;">{html.escape(post_title)} | MarketMunafa</figcaption>
-          </figure>
-
-          <!-- STEP 3: NIFTY PULSE, 4 SEGMENT TABLES, CHARTS & BSE CALENDAR -->
-          {index_html}
-          {segments_html}
-          {anticipated_html}
-          {ann_html}
-          {upcoming_html}
-
-          <!-- STEP 4: DETAILED STRATEGY & FAQs IN SELECTED LANGUAGE -->
-          <div class="mm-bot-panels-{uid}">
-            {bot_gu}
-            {bot_hi}
-            {bot_en}
-            {bot_te}
-            {bot_ta}
-          </div>
+        <div style="font-size: 12.5px; color: #64748b; margin-bottom: 12px; font-weight: 600;">
+            📅 Published on: <time datetime="{iso_date}">{display_time}</time> | By Market Munafa Research Desk
         </div>
 
-        <div style="margin: 22px 0; padding: 14px; background: #f8fafc; border-radius: 10px; border: 1px solid #e2e8f0;">
-            <strong style="font-size: 13px; color: #0f172a; display: block; margin-bottom: 8px;">🔥 Trending Intraday Searches on Google:</strong>
-            {kw_badges}
+        <figure style="text-align:center; margin: 0 0 18px 0;">
+            <img src="{thumb_url}" alt="{html.escape(post_title, quote=True)}" width="720" height="380" fetchpriority="high" style="width:100%; height:auto; border-radius:12px; border:1px solid #e2e8f0;" />
+            <figcaption style="font-size: 12px; color: #64748b; margin-top: 6px;">{html.escape(post_title)} | Market Munafa</figcaption>
+        </figure>
+
+        <div class="mm-langbar">
+            <span style="font-size: 13px; font-weight: 700; color: #1e3a8a; margin-right: 4px;">🌐 ભાષા / Language:</span>
+            <button type="button" class="mm-lbtn active" onclick="mmSwitchIntraLang('{uid}','gu',this)">ગુજરાતી</button>
+            <button type="button" class="mm-lbtn" onclick="mmSwitchIntraLang('{uid}','en',this)">English</button>
+            <button type="button" class="mm-lbtn" onclick="mmSwitchIntraLang('{uid}','hi',this)">हिन्दी</button>
         </div>
 
+        <!-- STEP 1: INTRO SUMMARY & HIGHLIGHTS -->
+        {top_gu}
+        {top_en}
+        {top_hi}
+
+        <!--more-->
+
+        <!-- STEP 2: NIFTY PULSE, 4 SEGMENT TABLES & BSE CALENDAR -->
+        {index_html}
+        {segments_html}
+        {anticipated_html}
+        {ann_html}
+        {upcoming_html}
+
+        <!-- STEP 3: DETAILED STRATEGY & FAQs -->
+        {bot_gu}
+        {bot_en}
+        {bot_hi}
+
+        <!-- CLEAN INTERNAL LINKS (STRICT 8 APPROVED CATEGORIES) -->
         <div style="background: #eff6ff; border: 1px dashed #60a5fa; border-radius: 10px; padding: 14px 16px; margin: 22px 0; font-size: 14px; color: #1e3a8a;">
-            <strong>🔗 Explore More High-Growth Stocks on MarketMunafa:</strong>
+            <strong>🔗 Explore More on Market Munafa:</strong>
             <ul style="margin: 8px 0 0 0; padding-left: 18px; line-height: 1.8;">
-                <li><a href="{BLOG_BASE_URL}/search/label/INTRADAY" style="color:#1d4ed8; font-weight:600; text-decoration:none;">⚡ Daily Intraday Breakout Picks &amp; Nifty Levels</a></li>
-                <li><a href="{BLOG_BASE_URL}/search/label/STOCK%20RESULT" style="color:#1d4ed8; font-weight:600; text-decoration:none;">📊 Latest Q2 &amp; Quarterly Stock Results Analysis</a></li>
-                <li><a href="{BLOG_BASE_URL}/search/label/MULTI-BAGGER" style="color:#1d4ed8; font-weight:600; text-decoration:none;">💎 Top 30 Debt-Free Multibagger Stock Picks</a></li>
+                <li><a href="{BLOG_BASE_URL}/search/label/INTRADAY" style="color:#1d4ed8; font-weight:600; text-decoration:none;">⚡ Daily Intraday Watchlist &amp; Nifty Pivot Levels</a></li>
+                <li><a href="{BLOG_BASE_URL}/search/label/STOCKS%20RESULT" style="color:#1d4ed8; font-weight:600; text-decoration:none;">📊 Latest Quarterly Stocks Results Analysis</a></li>
+                <li><a href="{BLOG_BASE_URL}/search/label/TOP%2010%20STOCKS" style="color:#1d4ed8; font-weight:600; text-decoration:none;">🏆 Top 10 Stocks to Watch</a></li>
+                <li><a href="{BLOG_BASE_URL}/search/label/DEBT%20FREE%2010%20STOCKS" style="color:#1d4ed8; font-weight:600; text-decoration:none;">💎 Debt-Free 10 Stocks</a></li>
             </ul>
         </div>
 
         <script type="application/ld+json">{schema_json}</script>
+        <script>
+          function mmSwitchIntraLang(uid, code, btn) {{
+            var root = document.getElementById("mm-post-" + uid);
+            if (!root) return;
+            root.querySelectorAll(".mm-lang-sec").forEach(function(sec) {{
+              var match = sec.getAttribute("data-mm-lang") === code;
+              sec.style.display = match ? "block" : "none";
+              sec.hidden = !match;
+            }});
+            root.querySelectorAll(".mm-lbtn").forEach(function(b) {{ b.classList.remove("active"); }});
+            if (btn) btn.classList.add("active");
+          }}
+        </script>
 
         <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;" />
         <p style="font-size: 12px; color: #64748b; line-height: 1.6;">
-            <strong>Disclaimer &amp; SEBI Compliance Note:</strong> This 100% original morning market research article on MarketMunafa is prepared using publicly available price-volume data and BSE corporate filings for educational purposes only. Calculated Support (S1), Resistance (R1), and Target (R2) levels are mathematical pivot estimates and not buy/sell recommendations. MarketMunafa is not a SEBI-registered investment advisor.
+            <strong>Disclaimer:</strong> This intraday watchlist on Market Munafa is prepared using publicly available price-volume data and BSE filings for educational purposes only. Calculated Support (S1), Pivot (R1), and Resistance (R2) levels are mathematical estimates and not buy/sell recommendations. We are not SEBI-registered investment advisors.
         </p>
     </article>
     """
 
-    blog_url = post_to_blogger_api(post_title, b_html)
+    labels_to_post = ["INTRADAY", "MARKET NEWS"]
+    if upcoming_today:
+        labels_to_post.append("STOCKS RESULT")
 
-    # Telegram Message with Blog Link
-    t_msg = f"🔔 <b>ઇન્ટ્રાડે મોર્નિંગ માર્કેટ અપડેટ ({today_str})</b>\n━━━━━━━━━━━━━━━━━━━━\n\n"
+    blog_url, final_title = post_to_blogger_api(
+        post_title,
+        b_html,
+        labels=labels_to_post,
+        meta_desc=meta_desc,
+        top_names=top_picks_names,
+        today_str=today_str,
+    )
+
+    # Telegram Alert
+    t_msg = f"🔔 <b>{html.escape(final_title)}</b>\n━━━━━━━━━━━━━━━━━━━━\n\n"
     if index_pulse:
         t_msg += "📊 <b>નિફ્ટી અને બેંક નિફ્ટી સપોર્ટ-રેઝિસ્ટન્સ:</b>\n"
         for idx_p in index_pulse:
@@ -1386,10 +1369,10 @@ def run_intraday_bot():
         t_msg += "\n"
 
     tg_sections = [
-        ("🏛️ ૧. લાર્જ કેપ શેર (Large Cap Shares):", categorized.get("large_cap", [])),
-        ("📈 ૨. મિડ કેપ શેર (Mid Cap Shares):", categorized.get("mid_cap", [])),
-        ("⚡ ૩. સ્મોલ કેપ શેર (Small Cap Shares):", categorized.get("small_cap", [])),
-        ("💎 ૪. પેની સ્ટોક્સ (Penny Stocks - હાઈ વોલ્યુમ):", categorized.get("penny", [])),
+        ("🏛️ ૧. લાર્જ કેપ શેર (Large Cap):", categorized.get("large_cap", [])),
+        ("📈 ૨. મિડ કેપ શેર (Mid Cap):", categorized.get("mid_cap", [])),
+        ("⚡ ૩. સ્મોલ કેપ શેર (Small Cap):", categorized.get("small_cap", [])),
+        ("💎 ૪. હાઈ-વોલ્યુમ પેની સ્ટોક્સ:", categorized.get("penny", [])),
     ]
     for sec_heading, sec_stocks in tg_sections:
         if sec_stocks:
@@ -1399,7 +1382,7 @@ def run_intraday_bot():
                 lv = s["levels"]
                 t_msg += (
                     f"👉 <b>{html.escape(clean_md(s['name']))}</b> | ભાવ: {html.escape(s['price'])} ({sign}{html.escape(s['pChange'])}%)\n"
-                    f"   🎯 Support: <code>{html.escape(lv['support'])}</code> | Breakout: <code>{html.escape(lv['resistance'])}</code> | Target: <code>{html.escape(lv['target'])}</code>\n"
+                    f"   📊 S1: <code>{html.escape(lv['support'])}</code> | R1: <code>{html.escape(lv['resistance'])}</code> | R2: <code>{html.escape(lv['r2'])}</code>\n"
                 )
             t_msg += "\n"
 
@@ -1407,9 +1390,9 @@ def run_intraday_bot():
         t_msg += f"📅 <b>આજે રિઝલ્ટ જાહેર કરનારી કુલ {len(upcoming_today)} કંપનીઓ:</b> {', '.join(html.escape(x) for x in upcoming_today[:6])} વગેરે.\n\n"
 
     if blog_url:
-        t_msg += f"🌐 <a href=\"{html.escape(blog_url, quote=True)}\"><b>ગુજરાતી, હિન્દી અને અંગ્રેજીમાં સંપૂર્ણ ઇન્ટ્રાડે રિપોર્ટ બ્લોગ પર વાંચો</b></a>\n\n"
+        t_msg += f"🌐 <a href=\"{html.escape(blog_url, quote=True)}\"><b>ગુજરાતી, English અને હિન્દીમાં સંપૂર્ણ ઇન્ટ્રાડે રિપોર્ટ બ્લોગ પર વાંચો</b></a>\n\n"
 
-    t_msg += "✅ <b>MarketMunafa - સ્માર્ટ મની ટ્રેડિંગ</b>"
+    t_msg += "✅ <b>Market Munafa</b>"
     send_telegram_message(t_msg, chart_url=movers_chart_url)
 
 
