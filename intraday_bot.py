@@ -26,16 +26,19 @@ try:
 except ImportError:
     OpenAI = None
 
+from web_publisher import fetch_existing_posts, publish_to_website
+
 # ==========================================
 # 1. CONFIGURATION & CREDENTIALS (FROM ENV / GITHUB SECRETS)
 # ==========================================
 IST_TZ = timezone(timedelta(hours=5, minutes=30))
 
-CLIENT_ID = (os.environ.get("CLIENT_ID") or os.environ.get("GOOGLE_CLIENT_ID") or "").strip('"\' ')
-CLIENT_SECRET = (os.environ.get("CLIENT_SECRET") or os.environ.get("GOOGLE_CLIENT_SECRET") or "").strip('"\' ')
-REFRESH_TOKEN = (os.environ.get("REFRESH_TOKEN") or os.environ.get("GOOGLE_REFRESH_TOKEN") or "").strip('"\' ')
-BLOG_ID = os.environ.get("BLOG_ID", "6996150531679127159").strip('"\' ')
-BLOG_BASE_URL = os.environ.get("BLOG_BASE_URL", "https://marketmunafa.blogspot.com").strip('"\' ').rstrip("/")
+BLOG_BASE_URL = (
+    os.environ.get("SITE_BASE_URL")
+    or os.environ.get("BLOG_BASE_URL")
+    or "https://marketmunafa-web.sr9429743686.workers.dev"
+).strip('"\' ').rstrip("/")
+
 SITE_LOGO_URL = os.environ.get(
     "SITE_LOGO_URL",
     "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEgXG-GojgyTIZWy4ftRRsgpLsDMxrAEKCRb_BnZsfVTKT0_T9IELdKQYKgACOQkhus69xfx_xg-iVyLvP2-RAki8voVBwja88Dfsg_tQRQR7JvgegMGFfEQfm73oO00WeTo1vPUHghTXmXd_by6k0C-m3Y_5JhoYEjUF8Y8V3KKTbGnUn53dUY-6AN32_A/s1254/1001173067.png",
@@ -73,12 +76,12 @@ AUTHOR_IMAGE_CANDIDATES = [
 ]
 
 # Strict 200/200 Quality & Multi-Post Settings
-MAX_POSTS_PER_RUN = int(os.environ.get("MAX_POSTS_PER_RUN", "10"))
+MAX_POSTS_PER_RUN = int(os.environ.get("MAX_POSTS_PER_RUN", "3"))
 REQUIRED_TOTAL_SCORE = 200   # 100 (Hard Python Gate) + 100 (Chief Editor Audit) = 200/200 ફરજિયાત
 MAX_AUDIT_FIX_ROUNDS = 3
 MIN_ENGLISH_WORDS = 480
 DB_PATH = os.environ.get("INTRADAY_DB_PATH", "intraday_seen.sqlite3")
-POST_TO_BLOGGER = os.environ.get("POST_TO_BLOGGER", "true").lower() == "true"
+POST_TO_WEBSITE = os.environ.get("POST_TO_WEBSITE", "true").lower() == "true"
 SEND_TO_TELEGRAM = os.environ.get("SEND_TO_TELEGRAM", "true").lower() == "true"
 
 APPROVED_LABELS = [
@@ -1292,17 +1295,21 @@ def build_complete_article_html(verified_data, middle_data_html, thumb_url, char
         </div>
         """
 
-    rel_li = "".join(
-        f"<li style='margin-bottom:7px;'><a href='{html.escape(rp['url'], quote=True)}' style='color:#1d4ed8; font-weight:600; text-decoration:none;'>{html.escape(rp['title'])}</a></li>"
-        for rp in (related_posts or [])[:3]
-    )
+    rel_li = ""
+    for rp in (related_posts or [])[:3]:
+        rp_url = rp.get("url", "")
+        if rp_url.startswith("/"):
+            rp_url = f"{BLOG_BASE_URL}{rp_url}"
+        rel_li += f"<li style='margin-bottom:7px;'><a href='{html.escape(rp_url, quote=True)}' style='color:#1d4ed8; font-weight:600; text-decoration:none;'>{html.escape(rp.get('title', ''))}</a></li>"
+
     internal_links = f"""
     <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 15px 18px; margin: 22px 0; font-size: 14.5px; color: #0f172a;">
       <strong>Also Read on Market Munafa</strong>
       <ul style="margin: 8px 0 0 0; padding-left: 20px; line-height: 1.75;">
         {rel_li}
-        <li style="margin-bottom:6px;"><a href="{BLOG_BASE_URL}/search/label/INTRADAY" style="color:#1d4ed8; font-weight:600; text-decoration:none;">Daily Intraday Watchlist &amp; Nifty Pivot Levels</a></li>
-        <li><a href="{BLOG_BASE_URL}/search/label/STOCKS%20RESULT" style="color:#1d4ed8; font-weight:600; text-decoration:none;">Latest Quarterly Stocks Results &amp; Analysis</a></li>
+        <li style="margin-bottom:6px;"><a href="{BLOG_BASE_URL}/?cat=INTRADAY" style="color:#1d4ed8; font-weight:600; text-decoration:none;">Daily Intraday Watchlist &amp; Nifty Pivot Levels</a></li>
+        <li style="margin-bottom:6px;"><a href="{BLOG_BASE_URL}/?cat=STOCKS%20RESULT" style="color:#1d4ed8; font-weight:600; text-decoration:none;">Latest Quarterly Stocks Results &amp; Analysis</a></li>
+        <li><a href="{BLOG_BASE_URL}/tools.html" style="color:#0f766e; font-weight:700; text-decoration:none;">Free Pivot Point, Stock Average &amp; Brokerage Calculators</a></li>
       </ul>
     </div>
     """
@@ -1404,92 +1411,40 @@ def build_complete_article_html(verified_data, middle_data_html, thumb_url, char
 
 
 # ==========================================
-# 9. BLOGGER PUBLISHER & TELEGRAM SENDER
+# 9. WEBSITE PUBLISHER (CLOUDFLARE + GITHUB) & TELEGRAM SENDER
 # ==========================================
-def get_blogger_token():
-    if not all([CLIENT_ID, CLIENT_SECRET, REFRESH_TOKEN]):
-        raise RuntimeError("Blogger API OAuth secrets missing!")
-    res = requests.post(
-        "https://oauth2.googleapis.com/token",
-        data={
-            "client_id": CLIENT_ID,
-            "client_secret": CLIENT_SECRET,
-            "refresh_token": REFRESH_TOKEN,
-            "grant_type": "refresh_token",
-        },
-        timeout=15,
-    )
-    res.raise_for_status()
-    return res.json()["access_token"]
-
-
-def fetch_recent_blog_posts(access_token, max_results=50):
-    try:
-        url = f"https://www.googleapis.com/blogger/v3/blogs/{BLOG_ID}/posts?maxResults={max_results}&fetchBodies=false"
-        res = requests.get(url, headers={"Authorization": f"Bearer {access_token}"}, timeout=15)
-        if res.status_code == 200:
-            return [
-                {
-                    "title": it.get("title", ""),
-                    "url": it.get("url", ""),
-                    "labels": it.get("labels", []),
-                    "published": it.get("published", ""),
-                }
-                for it in res.json().get("items", [])
-                if it.get("title") and it.get("url")
-            ]
-    except Exception:
-        pass
-    return []
-
-
 def is_similar_to_recent_posts(title, topic_name, recent_posts):
     new_norm = " ".join(re.findall(r"[a-z0-9]+", title.lower()))
     today_prefix = get_ist_now().strftime("%Y-%m-%d")
     topic_words = [w for w in re.findall(r"[a-z0-9]+", topic_name.lower()) if len(w) > 2][:2]
 
     for rp in recent_posts:
-        old_norm = " ".join(re.findall(r"[a-z0-9]+", rp["title"].lower()))
+        old_norm = " ".join(re.findall(r"[a-z0-9]+", rp.get("title", "").lower()))
         if old_norm and difflib.SequenceMatcher(None, new_norm, old_norm).ratio() >= 0.62:
             return True
-        if str(rp.get("published", ""))[:10] == today_prefix and topic_words:
+        pub_dt = str(rp.get("iso_date") or rp.get("published") or "")[:10]
+        if pub_dt == today_prefix and topic_words:
             if all(w in old_norm for w in topic_words):
                 return True
     return False
 
 
-def publish_post_to_blogger(access_token, title, html_content, labels, meta_desc):
-    if not POST_TO_BLOGGER:
+def publish_post_to_site(title, html_content, labels, meta_desc, thumb_url="", local_thumb_path=""):
+    if not POST_TO_WEBSITE:
         return ""
     clean_labels = [lb for lb in labels if lb in APPROVED_LABELS][:3] or ["INTRADAY", "MARKET NEWS"]
-    clean_meta = re.sub(r"\s+", " ", html.unescape(meta_desc or "")).strip()
-    if len(clean_meta) > 152:
-        clean_meta = clean_meta[:149].rsplit(" ", 1)[0] + "..."
-
-    api_url = f"https://www.googleapis.com/blogger/v3/blogs/{BLOG_ID}/posts/"
-    headers = {"Authorization": f"Bearer {access_token}", "Content-Type": "application/json"}
-    payload = {
-        "title": title[:115],
-        "content": html_content,
-        "labels": clean_labels,
-        "customMetaData": clean_meta,
-    }
-    for attempt in range(2):
-        res = requests.post(api_url, json=payload, headers=headers, timeout=22)
-        if res.status_code == 400 and "customMetaData" in res.text:
-            payload.pop("customMetaData", None)
-            res = requests.post(api_url, json=payload, headers=headers, timeout=22)
-        if res.status_code == 429:
-            if attempt == 0:
-                time.sleep(25)
-                continue
-            log.warning("⚠️ Blogger Daily Limit (429) reached.")
-            return None
-        if res.status_code in (200, 201):
-            return res.json().get("url", "")
-        log.warning("Blogger API Error (%d): %s", res.status_code, res.text[:200])
+    try:
+        return publish_to_website(
+            title=title[:115],
+            article_html=html_content,
+            labels=clean_labels,
+            meta_desc=meta_desc,
+            thumb_url=thumb_url,
+            local_thumb_path=local_thumb_path,
+        )
+    except Exception as exc:
+        log.warning("Website Publish Error: %s", exc)
         return ""
-    return ""
 
 
 def send_telegram_alert(text_msg, photo_url=""):
@@ -1512,7 +1467,7 @@ def send_telegram_alert(text_msg, photo_url=""):
 
 
 # ==========================================
-# 10. MAIN RUNNER (UP TO 10 VERIFIED 200/200 POSTS PER RUN)
+# 10. MAIN RUNNER (VERIFIED 200/200 POSTS TO NEW WEBSITE)
 # ==========================================
 def run_intraday_bot():
     init_db()
@@ -1520,8 +1475,7 @@ def run_intraday_bot():
     today_str = ist_now.strftime("%d %b %Y")
     today_key_date = ist_now.strftime("%Y-%m-%d")
 
-    access_token = get_blogger_token()
-    recent_posts = fetch_recent_blog_posts(access_token, max_results=50)
+    recent_posts = fetch_existing_posts(limit=50)
 
     log.info("Fetching live OHLC market pulse & active stocks across Large, Mid & Small Cap...")
     index_pulse = get_index_morning_pulse()
@@ -1567,6 +1521,7 @@ def run_intraday_bot():
                 slug_id=slug_id,
                 theme_index=published_count,
             )
+            local_thumb_path = os.path.join(THUMBNAIL_DIR, f"thumb_intra_{slug_id}.jpg")
             movers_chart = generate_intraday_movers_chart(categorized, today_str)
 
             idx_rows = ""
@@ -1633,16 +1588,17 @@ def run_intraday_bot():
             )
 
             labels = ["INTRADAY", "MARKET NEWS"] + (["STOCKS RESULT"] if upcoming_today else [])
-            blog_url = publish_post_to_blogger(access_token, verified["seo_title"], full_html, labels, meta_desc)
-            if blog_url is None:
-                return
-            if blog_url:
-                save_key_in_db(overview_key, verified["seo_title"], blog_url)
-                recent_posts.insert(0, {"title": verified["seo_title"], "url": blog_url, "labels": labels, "published": ist_now.isoformat()})
+            live_url = publish_post_to_site(
+                verified["seo_title"], full_html, labels, meta_desc,
+                thumb_url=thumb_url, local_thumb_path=local_thumb_path,
+            )
+            if live_url:
+                save_key_in_db(overview_key, verified["seo_title"], live_url)
+                recent_posts.insert(0, {"title": verified["seo_title"], "url": live_url, "labels": labels, "iso_date": ist_now.isoformat()})
                 published_count += 1
-                log.info("✅ Published Post #%d (200/200 Verified): %s", published_count, blog_url)
+                log.info("✅ Published Post #%d (200/200 Verified): %s", published_count, live_url)
 
-                esc_url = html.escape(blog_url, quote=True)
+                esc_url = html.escape(live_url, quote=True)
                 tg_txt = (
                     f"📊 <b>{html.escape(verified['seo_title'])}</b>\n\n"
                     f"{html.escape(verified.get('gujarati_telegram_note', ''))}\n\n"
@@ -1652,7 +1608,7 @@ def run_intraday_bot():
                 time.sleep(8)
 
     # ---------------------------------------------------------
-    # POSTS 2 TO 10: INDIVIDUAL DEEP-DIVE STOCK TECHNICAL REPORTS
+    # POSTS 2+: INDIVIDUAL DEEP-DIVE STOCK TECHNICAL REPORTS
     # ---------------------------------------------------------
     stock_queue = []
     max_len = max(len(categorized["large_cap"]), len(categorized["mid_cap"]), len(categorized["small_cap"]), 0)
@@ -1714,6 +1670,7 @@ def run_intraday_bot():
             slug_id=slug_id,
             theme_index=published_count,
         )
+        local_thumb_path = os.path.join(THUMBNAIL_DIR, f"thumb_intra_{slug_id}.jpg")
         pivot_chart = generate_stock_pivot_chart(stock, today_str)
 
         esc_name = html.escape(s_name)
@@ -1751,16 +1708,17 @@ def run_intraday_bot():
         )
 
         labels = ["INTRADAY", "MARKET NEWS"]
-        blog_url = publish_post_to_blogger(access_token, verified["seo_title"], full_html, labels, meta_desc)
-        if blog_url is None:
-            break
-        if blog_url:
-            save_key_in_db(s_key, verified["seo_title"], blog_url)
-            recent_posts.insert(0, {"title": verified["seo_title"], "url": blog_url, "labels": labels, "published": ist_now.isoformat()})
+        live_url = publish_post_to_site(
+            verified["seo_title"], full_html, labels, meta_desc,
+            thumb_url=thumb_url, local_thumb_path=local_thumb_path,
+        )
+        if live_url:
+            save_key_in_db(s_key, verified["seo_title"], live_url)
+            recent_posts.insert(0, {"title": verified["seo_title"], "url": live_url, "labels": labels, "iso_date": ist_now.isoformat()})
             published_count += 1
-            log.info("✅ Published Post #%d/%d (200/200 Verified): %s", published_count, MAX_POSTS_PER_RUN, blog_url)
+            log.info("✅ Published Post #%d/%d (200/200 Verified): %s", published_count, MAX_POSTS_PER_RUN, live_url)
 
-            esc_url = html.escape(blog_url, quote=True)
+            esc_url = html.escape(live_url, quote=True)
             tg_txt = (
                 f"📈 <b>{html.escape(verified['seo_title'])}</b>\n"
                 f"💰 <b>CMP:</b> {esc_price} ({sign}{esc_pchg}%)\n"
