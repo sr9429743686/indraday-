@@ -1,9 +1,9 @@
-name: MarketMunafa Intraday Technical Bot
+name: MarketMunafa Intraday Bot
 
 on:
   schedule:
-    # સોમવારથી શુક્રવાર (IST સમય મુજબ: સવારે 8:30, બપોરે 12:30 અને સાંજે 4:30)
-    - cron: "0 3,7,11 * * 1-5"
+    # સોમવારથી શુક્રવાર સવારે 8:30 IST (UTC 03:00)
+    - cron: "0 3 * * 1-5"
   workflow_dispatch:
 
 permissions:
@@ -16,7 +16,7 @@ concurrency:
 jobs:
   run-intraday-bot:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 55
 
     steps:
       - name: Checkout Repository
@@ -32,42 +32,42 @@ jobs:
       - name: Install Dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install curl_cffi requests google-generativeai openai numpy Pillow
+          pip install requests curl_cffi Pillow numpy google-generativeai openai
 
-      - name: Run Intraday Bot
+      - name: Run Intraday Technical Bot
         env:
-          BLOG_ID: ${{ secrets.BLOG_ID }}
-          BLOG_BASE_URL: "https://marketmunafa.blogspot.com"
-          CLIENT_ID: ${{ secrets.CLIENT_ID }}
-          CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
-          REFRESH_TOKEN: ${{ secrets.REFRESH_TOKEN }}
-          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
-          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          WEB_GH_TOKEN: ${{ secrets.WEB_GH_TOKEN }}
+          WEB_REPO: "sr9429743686/marketmunafa-web"
+          WEB_BRANCH: "main"
+          SITE_BASE_URL: "https://marketmunafa-web.sr9429743686.workers.dev"
+          BLOG_BASE_URL: "https://marketmunafa-web.sr9429743686.workers.dev"
+          POST_TO_WEBSITE: "true"
+          MAX_POSTS_PER_RUN: "3"
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
           GEMINI_API_KEY_1: ${{ secrets.GEMINI_API_KEY_1 }}
           GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
-          GEMINI_MODEL: "gemini-3.5-flash-lite"
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GEMINI_MODEL: "gemini-3.5-flash-lite"
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SEND_TO_TELEGRAM: "true"
           GITHUB_REPO: ${{ github.repository }}
           GITHUB_BRANCH: "main"
           INTRADAY_DB_PATH: "intraday_seen.sqlite3"
-          MAX_POSTS_PER_RUN: "10"
-          POST_TO_BLOGGER: "true"
-          SEND_TO_TELEGRAM: "true"
-        run: python intraday_bot.py
+        run: |
+          PY_FILE=$(find . -maxdepth 1 -name "*.py" ! -name "web_publisher.py" | head -n 1)
+          echo "Running $PY_FILE"
+          python "$PY_FILE"
 
-      - name: Save Seen DB & Thumbnails
+      - name: Save Seen DB
         if: always()
         run: |
           git config --local user.name "MarketMunafa Bot"
           git config --local user.email "action@github.com"
-          git add intraday_seen.sqlite3 thumbnails/ 2>/dev/null || true
+          git add intraday_seen.sqlite3 2>/dev/null || true
           if ! git diff --cached --quiet; then
-            git commit -m "Update intraday seen DB and thumbnails"
+            git commit -m "Update intraday seen DB"
             git pull --rebase origin main || true
             git push origin main
           fi
