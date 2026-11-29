@@ -91,11 +91,11 @@ AUTHOR_IMAGE_CANDIDATES = [
     "author.jpeg",
 ]
 
-# Strict 200/200 Quality & Multi-Post Settings
-MAX_POSTS_PER_RUN = int(os.environ.get("MAX_POSTS_PER_RUN", "3"))
+# Strict 200/200 Quality & Single-Post Settings (દિવસમાં ફક્ત 1 જ સંપૂર્ણ પોસ્ટ)
+MAX_POSTS_PER_RUN = 1
 REQUIRED_TOTAL_SCORE = 200   # 100 (Hard Python Gate) + 100 (Chief Editor Audit) = 200/200 ફરજિયાત
 MAX_AUDIT_FIX_ROUNDS = 3
-MIN_ENGLISH_WORDS = 480
+MIN_ENGLISH_WORDS = 520
 DB_PATH = os.environ.get("INTRADAY_DB_PATH", "intraday_seen.sqlite3")
 POST_TO_WEBSITE = os.environ.get("POST_TO_WEBSITE", "true").lower() == "true"
 SEND_TO_TELEGRAM = os.environ.get("SEND_TO_TELEGRAM", "true").lower() == "true"
@@ -143,8 +143,6 @@ THUMB_THEMES = [
     {"bg1": (7, 32, 32), "bg2": (16, 82, 78), "accent": (253, 224, 71), "accent_txt": (15, 23, 42), "badge": (234, 88, 12), "glow": (45, 212, 191), "chart": (74, 222, 128)},
     {"bg1": (24, 14, 46), "bg2": (64, 26, 114), "accent": (251, 191, 36), "accent_txt": (15, 23, 42), "badge": (225, 29, 72), "glow": (192, 132, 252), "chart": (56, 189, 248)},
     {"bg1": (18, 24, 36), "bg2": (44, 56, 82), "accent": (56, 189, 248), "accent_txt": (15, 23, 42), "badge": (22, 163, 74), "glow": (250, 204, 21), "chart": (52, 211, 153)},
-    {"bg1": (36, 14, 22), "bg2": (96, 26, 42), "accent": (250, 204, 21), "accent_txt": (15, 23, 42), "badge": (14, 116, 144), "glow": (251, 146, 60), "chart": (250, 204, 21)},
-    {"bg1": (12, 32, 22), "bg2": (24, 78, 52), "accent": (253, 224, 71), "accent_txt": (15, 23, 42), "badge": (37, 99, 235), "glow": (74, 222, 128), "chart": (134, 239, 172)},
 ]
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
@@ -308,14 +306,6 @@ def enforce_english_digits(obj):
     return obj
 
 
-def to_float_price(val_str):
-    try:
-        cleaned = re.sub(r"[^\d.-]", "", str(val_str))
-        return float(cleaned) if cleaned and cleaned not in ("-", ".", "-.") else 0.0
-    except Exception:
-        return 0.0
-
-
 def fmt_volume(vol):
     try:
         v = float(vol or 0)
@@ -347,6 +337,12 @@ def is_key_in_db(post_key):
     with sqlite3.connect(DB_PATH) as conn:
         row = conn.execute("SELECT 1 FROM intraday_posted WHERE post_key = ?", (post_key,)).fetchone()
         return row is not None
+
+
+def get_total_posted_count():
+    with sqlite3.connect(DB_PATH) as conn:
+        row = conn.execute("SELECT COUNT(*) FROM intraday_posted").fetchone()
+        return int(row[0]) if row else 0
 
 
 def save_key_in_db(post_key, title, blog_url):
@@ -781,29 +777,6 @@ def generate_intraday_movers_chart(categories, today_str):
     return f"https://quickchart.io/chart.png?w=720&h=360&bkg=white&c={urllib.parse.quote(json.dumps(chart_cfg))}"
 
 
-def generate_stock_pivot_chart(stock, today_str):
-    lv = stock["levels"]
-    labels = ["Support S2", "Support S1", "Pivot (PP)", "CMP", "Resistance R1", "Resistance R2"]
-    vals = [lv["s2_num"], lv["s1_num"], lv["pp_num"], stock["price_num"], lv["r1_num"], lv["r2_num"]]
-    if not any(vals):
-        return ""
-    colors = ["#dc2626", "#f97316", "#475569", "#1d4ed8", "#16a34a", "#0f766e"]
-    min_y = round(min(v for v in vals if v > 0) * 0.98, 1)
-
-    chart_cfg = {
-        "type": "bar",
-        "data": {"labels": labels, "datasets": [{"label": f"{stock['name']} Levels (INR)", "backgroundColor": colors, "data": vals}]},
-        "options": {
-            "layout": {"padding": {"top": 26, "right": 14, "left": 10, "bottom": 8}},
-            "title": {"display": True, "text": f"{stock['name']} Standard Pivot Levels ({today_str})", "fontSize": 15, "fontColor": "#0f172a", "padding": 12},
-            "legend": {"display": False},
-            "scales": {"yAxes": [{"ticks": {"suggestedMin": min_y}}]},
-            "plugins": {"datalabels": {"display": True, "anchor": "end", "align": "top", "color": "#0f172a", "font": {"weight": "bold", "size": 11}}},
-        },
-    }
-    return f"https://quickchart.io/chart.png?w=720&h=360&bkg=white&c={urllib.parse.quote(json.dumps(chart_cfg))}"
-
-
 # ==========================================
 # 6. OFFICIAL BSE ANNOUNCEMENTS & EARNINGS CALENDAR (ZERO THIRD-PARTY NEWS)
 # ==========================================
@@ -881,7 +854,6 @@ def get_official_bse_results_calendar():
 # 7. AI CALLER (14/MIN & 499/DAY ENFORCED) & 200/200 GATE
 # ==========================================
 def _invoke_gemini_once(active_key, model_name, prompt_text, temperature):
-    """નવા google-genai SDK ને પ્રાથમિકતા આપે છે; ન હોય તો જૂના google-generativeai પર ચાલે છે."""
     if genai_new is not None and genai_types is not None:
         client = genai_new.Client(api_key=active_key)
         resp = client.models.generate_content(
@@ -1064,12 +1036,12 @@ def step1_draft_english_report(topic_label, context_data, today_str):
     ctx_json = json.dumps(context_data, ensure_ascii=False)
     prompt = f"""
 You are a senior Mumbai technical market analyst and financial journalist writing in the crisp, calm, human editorial voice of Mint or Business Standard for 'Market Munafa'.
-Write a 100% ORIGINAL, deeply informative, natural human-sounding Intraday Technical & Pivot Data report for {today_str} based STRICTLY on the verified market data below.
+Write ONE comprehensive, 100% ORIGINAL, deeply informative Intraday Technical & Multi-Segment Pivot Data report for {today_str} covering Nifty 50, Bank Nifty, and the active Large Cap, Mid Cap, and Small Cap stocks below.
 
 STRICT EDITORIAL, SEBI-NEUTRAL, GOOGLE NEWS & ADSENSE RULES:
 1. HUMAN ORGANIC WRITING: Write like an experienced Indian market editor—direct, specific, calm prose. Zero hype, zero clickbait, zero robotic AI clichés ('delve', 'tapestry', 'in conclusion', 'game-changer', 'ever-evolving', 'rollercoaster', 'it is worth noting'). Zero markdown (** or ##).
 2. ZERO BUY/SELL TIPS, ZERO TRADING VERDICT OR GUARANTEED PROFITS: Never tell readers to buy, sell, or enter a trade, never write an investment verdict/conclusion, and never promise intraday profits. Frame every S2, S1, Pivot (PP), R1, and R2 level strictly as objective mathematical support/resistance reference zones for educational study.
-3. WORD COUNT FOR GOOGLE NEWS & ADSENSE: Ensure the English sections + lead + highlights + FAQs total 550 to 720 words of genuine analytical substance.
+3. WORD COUNT FOR GOOGLE NEWS & ADSENSE: Ensure the English sections + lead + highlights + FAQs total 580 to 750 words of genuine analytical substance.
 4. EXACT NUMBER ACCURACY: Every single price, percentage move, volume, 52W High/Low, and Standard Pivot level MUST match the verified data below 100%.
 
 VERIFIED LIVE MARKET DATA ({topic_label}):
@@ -1077,33 +1049,33 @@ VERIFIED LIVE MARKET DATA ({topic_label}):
 
 Return ONLY valid JSON:
 {{
-  "seo_title": "Keyword-first 54-78 char factual English Google News headline for {today_str}",
-  "meta_description": "140-152 char factual English meta description with key levels",
-  "thumb_headline": "Crisp 3-6 word factual English headline for thumbnail (e.g., 'S1 ₹1,285 | R1 ₹1,320 PIVOT' or 'NIFTY & 15 ACTIVE PIVOTS')",
-  "thumb_badge": "2-3 word neutral English badge (e.g., 'INTRADAY PIVOTS' or 'MARKET DATA')",
+  "seo_title": "Keyword-first 54-78 char factual English Google News headline for {today_str} (e.g., 'Nifty 50, Bank Nifty & 15 Active Stocks Intraday Pivot Data ({today_str})')",
+  "meta_description": "140-152 char factual English meta description with Nifty 50, Bank Nifty and key pivot levels",
+  "thumb_headline": "Crisp 3-6 word factual English headline for thumbnail (e.g., 'NIFTY & 15 STOCKS PIVOT DATA')",
+  "thumb_badge": "2-3 word neutral English badge (e.g., 'INTRADAY PIVOTS')",
   "en_pack": {{
-    "lead": "60-75 word crisp news lead summarizing the exact spot price, session move, and key S1/PP/R1 pivot levels.",
+    "lead": "65-80 word crisp news lead summarizing Nifty 50 and Bank Nifty spot levels, key S1/PP/R1 pivot zones, and active movers across Large, Mid, and Small Cap segments.",
     "highlights": [
-      "Factual highlight 1 with exact verified price/level numbers.",
-      "Factual highlight 2 covering Support (S1/S2) and Resistance (R1/R2) zones.",
-      "Factual highlight 3 covering session volume, OHLC range, or 52-week positioning.",
-      "Factual highlight 4 covering 15-Min ORB, VWAP reference, and risk discipline."
+      "Nifty 50 & Bank Nifty exact spot prices and S1 / Pivot (PP) / R1 reference levels.",
+      "Large Cap active movers summary with exact CMP and session % move.",
+      "Mid Cap and Small Cap active movers summary with key pivot levels.",
+      "15-Min ORB, VWAP reference, and risk awareness note (strictly educational)."
     ],
     "hooks": [
-      "Sharp factual point 1 with exact key level.",
-      "Sharp factual point 2 on price positioning around Pivot (PP).",
-      "Sharp factual point 3 on volume and broader index context.",
-      "Sharp factual point 4 on risk awareness and volatility (strictly educational)."
+      "Key Nifty 50 & Bank Nifty support/resistance reference zone.",
+      "Price action overview across frontline Large Cap counters.",
+      "Momentum and volume participation in Mid Cap & Small Cap movers.",
+      "Official BSE corporate filings and scheduled results context."
     ],
     "sections": [
-      {{"heading": "Price Action & Standard Pivot Structure ({today_str})", "body": "150-175 words analyzing exact OHLC, Pivot (PP), S1, S2, R1, R2 levels, and current session range."}},
-      {{"heading": "Volume Participation, 52-Week Context & Exchange Updates", "body": "150-175 words examining session volume, distance from 52-week high/low, and official exchange filings if any."}},
-      {{"heading": "How Market Participants Read 15-Min ORB, VWAP & Pivot Zones", "body": "130-155 words practical educational explanation of observing opening range (9:15-9:30 AM IST), VWAP, and S1/R1 reference levels without buy/sell advice."}}
+      {{"heading": "Nifty 50 & Bank Nifty Standard Pivot Structure ({today_str})", "body": "160-185 words analyzing exact index spot levels, Pivot (PP), S1, S2, R1, R2 levels, and broader market breadth."}},
+      {{"heading": "Active Large Cap, Mid Cap & Small Cap Movers Breakdown", "body": "170-195 words highlighting key session movers across all three market-cap segments with exact verified prices and pivot zones."}},
+      {{"heading": "How Market Participants Read 15-Min ORB, VWAP & Pivot Zones", "body": "140-165 words practical educational explanation of observing opening range (9:15-9:30 AM IST), VWAP, and S1/R1 reference levels without buy/sell advice."}}
     ],
     "faqs": [
-      {{"q": "Natural Google search question 1 about {topic_label} pivot levels on {today_str}?", "a": "Direct 2-sentence factual answer citing exact verified numbers."}},
-      {{"q": "Natural Google search question 2 about support and resistance zones?", "a": "Direct 2-sentence factual answer."}},
-      {{"q": "Natural Google search question 3 about key technical data points to monitor?", "a": "Direct 2-sentence factual answer."}}
+      {{"q": "What are the key Nifty 50 and Bank Nifty pivot levels for {today_str}?", "a": "Direct 2-sentence factual answer citing exact verified S1, Pivot (PP), and R1 numbers."}},
+      {{"q": "Which Large, Mid, and Small Cap stocks showed high activity today?", "a": "Direct 2-sentence factual answer naming top movers and their verified prices."}},
+      {{"q": "How are Standard Pivot Points (S1, PP, R1) calculated?", "a": "Direct 2-sentence educational explanation using High, Low, and Close prices."}}
     ]
   }}
 }}
@@ -1119,7 +1091,7 @@ def step2_write_native_indic_pack(en_pack, topic_label, lang_code, lang_name):
         else "Mint Hindi / Economic Times Hindi (fluent contemporary Hindi used by Indian market readers today)"
     )
     extra = (
-        ',\n  "gujarati_telegram_note": "2 crisp neutral Gujarati sentences summarizing the key S1/R1 levels for Telegram readers (English digits & stock name only, zero buy/sell advice)"'
+        ',\n  "gujarati_telegram_note": "2 crisp neutral Gujarati sentences summarizing Nifty 50, Bank Nifty and top stocks S1/R1 levels for Telegram readers (English digits & stock names only, zero buy/sell advice)"'
         if lang_code == "gu" else ""
     )
     en_json = json.dumps(en_pack, ensure_ascii=False)
@@ -1132,7 +1104,7 @@ NON-NEGOTIABLE RULES:
 1. WRITE EVERY SINGLE SENTENCE IN {lang_name} SCRIPT: `lead`, EVERY bullet in `highlights` and `hooks`, EVERY section `heading` & `body`, and EVERY FAQ `q` & `a` MUST be in fluent {lang_name} script.
 2. PRESERVE ENGLISH DIGITS (0-9) & STOCK/INDEX NAMES ONLY:
    - Keep ALL numbers in English Arabic digits (`0-9`, e.g., `₹1,285.50`, `+2.4%`, `9:15 AM`, `52W`).
-   - Keep company/index names and standard technical terms in English (`{topic_label}`, `Nifty 50`, `Bank Nifty`, `NSE`, `BSE`, `Pivot`, `S1`, `S2`, `R1`, `R2`, `VWAP`, `ORB`, `CMP`).
+   - Keep company/index names and standard technical terms in English (`{topic_label}`, `Nifty 50`, `Bank Nifty`, `Large Cap`, `Mid Cap`, `Small Cap`, `NSE`, `BSE`, `Pivot`, `S1`, `S2`, `R1`, `R2`, `VWAP`, `ORB`, `CMP`).
 3. KEEP 100% OF NUMBERS, LENGTH & STRICT SEBI NEUTRALITY: Do not add buy/sell tips or a trading verdict. Zero markdown (`**`, `##`).
 
 VERIFIED ENGLISH REPORT:
@@ -1182,7 +1154,7 @@ MANDATORY 100-POINT AUDIT CHECKLIST:
 3. STRICT SCRIPT PURITY:
    - `lang_packs.gu` + `gujarati_telegram_note` MUST be 100% Gujarati script (only stock/index names, technical acronyms & 0-9 digits in English).
    - `lang_packs.hi` MUST be 100% Devanagari Hindi script (only stock/index names, technical acronyms & 0-9 digits in English).
-   - `lang_packs.en` MUST be clean Indian English (>= 480 words).
+   - `lang_packs.en` MUST be clean Indian English (>= {MIN_ENGLISH_WORDS} words).
 4. GOOGLE NEWS, SEBI & ADSENSE COMPLIANCE: Strictly educational and neutral, ZERO buy/sell calls, ZERO trading verdicts/conclusions, ZERO guaranteed return claims, ZERO markdown (`**`, `##`).
 5. HONEST SCORING: Give `"editor_score": 100` ONLY IF every single criterion is genuinely 100% flawless AFTER your fixes.
 
@@ -1366,13 +1338,11 @@ def build_complete_article_html(verified_data, middle_data_html, chart_url, rela
     meta_desc = verified_data.get("meta_description") or (verified_data["lang_packs"]["en"].get("lead", ""))[:152]
     uid = hashlib.md5(f"{post_title}|{iso_date}".encode("utf-8")).hexdigest()[:8]
 
-    # __MM_THUMB_URL__ ને web_publisher.py દ્વારા https://marketmunafa.com/assets/thumbs/... થી બદલાશે
     hero_placeholder = "__MM_THUMB_URL__"
 
     lp = verified_data["lang_packs"]
     en_p, gu_p, hi_p = lp["en"], lp["gu"], lp["hi"]
 
-    # English ડિફોલ્ટ (ટાઈટલ અને Google Language Detection સાથે 100% મેળ); એક ક્લિકમાં ગુજરાતી અને हिन्दी
     top_en = _render_top_intro_panel_html("en", True, "Executive Summary", "Key Intraday Technical Highlights", f"{topic_label} at a Glance", en_p["lead"], en_p["highlights"], en_p["hooks"])
     top_gu = _render_top_intro_panel_html("gu", False, "મુખ્ય સારાંશ", "આજના ઇન્ટ્રાડે સેટઅપની મુખ્ય બાબતો", f"{topic_label} એક નજરમાં", gu_p["lead"], gu_p["highlights"], gu_p["hooks"])
     top_hi = _render_top_intro_panel_html("hi", False, "मुख्य सारांश", "आज के इंट्राडे सेटअप की प्रमुख बातें", f"{topic_label} एक नज़र में", hi_p["lead"], hi_p["highlights"], hi_p["hooks"])
@@ -1521,7 +1491,7 @@ def build_complete_article_html(verified_data, middle_data_html, chart_url, rela
 
 
 # ==========================================
-# 9. WEBSITE PUBLISHER (CLOUDFLARE + GITHUB) & TELEGRAM SENDER
+# 9. WEBSITE PUBLISHER & TELEGRAM SENDER
 # ==========================================
 def is_similar_to_recent_posts(title, topic_name, recent_posts):
     new_norm = " ".join(re.findall(r"[a-z0-9]+", title.lower()))
@@ -1530,7 +1500,7 @@ def is_similar_to_recent_posts(title, topic_name, recent_posts):
 
     for rp in recent_posts:
         old_norm = " ".join(re.findall(r"[a-z0-9]+", rp.get("title", "").lower()))
-        if old_norm and difflib.SequenceMatcher(None, new_norm, old_norm).ratio() >= 0.62:
+        if old_norm and difflib.SequenceMatcher(None, new_norm, old_norm).ratio() >= 0.65:
             return True
         pub_dt = str(rp.get("iso_date") or rp.get("published") or rp.get("date") or "")[:10]
         if pub_dt == today_prefix and topic_words:
@@ -1585,7 +1555,7 @@ def send_telegram_alert(text_msg, local_thumb_path="", photo_url=""):
 
 
 # ==========================================
-# 10. MAIN RUNNER (VERIFIED 200/200 POSTS TO marketmunafa.com)
+# 10. MAIN RUNNER (STRICTLY 1 COMPREHENSIVE POST PER DAY)
 # ==========================================
 def run_intraday_bot():
     init_db()
@@ -1600,11 +1570,19 @@ def run_intraday_bot():
         GEMINI_MAX_PER_MINUTE,
     )
 
+    overview_key = f"{today_key_date}|market_intraday_single_mega_report"
+    if is_key_in_db(overview_key):
+        log.info("⏭️ આજનો (%s) Intraday રિપોર્ટ પહેલેથી પબ્લિશ થઈ ચૂક્યો છે — ડુપ્લીકેટ ટાળવા સ્કિપ કર્યું.", today_str)
+        return
+
     if not GEMINI_LIMITER.can_call():
         log.warning("🛑 Daily Gemini limit (%d/day) reached. Stopping cleanly.", GEMINI_MAX_PER_DAY)
         return
 
     recent_posts = fetch_existing_posts(limit=50)
+    if is_similar_to_recent_posts(f"Nifty 50 Bank Nifty Intraday Outlook {today_str}", "Nifty 50 Bank Nifty", recent_posts):
+        log.info("⏭️ આજની Nifty/Bank Nifty Intraday પોસ્ટ વેબસાઈટ પર પહેલેથી હાજર છે.")
+        return
 
     log.info("Fetching live OHLC market pulse & active stocks across Large, Mid & Small Cap...")
     index_pulse = get_index_morning_pulse()
@@ -1612,268 +1590,126 @@ def run_intraday_bot():
     announcements = get_official_bse_announcements()
     upcoming_today = get_official_bse_results_calendar()
 
-    published_count = 0
+    overview_context = {
+        "report_type": "Daily Single Comprehensive Intraday Market Data & Multi-Segment Pivot Watchlist",
+        "date": today_str,
+        "indices": index_pulse,
+        "large_cap_movers": [{"name": s["name"], "cmp": s["price"], "move": s["pChange"] + "%", "s1": s["levels"]["s1"], "pp": s["levels"]["pp"], "r1": s["levels"]["r1"]} for s in categorized["large_cap"][:5]],
+        "mid_cap_movers": [{"name": s["name"], "cmp": s["price"], "move": s["pChange"] + "%", "s1": s["levels"]["s1"], "pp": s["levels"]["pp"], "r1": s["levels"]["r1"]} for s in categorized["mid_cap"][:5]],
+        "small_cap_movers": [{"name": s["name"], "cmp": s["price"], "move": s["pChange"] + "%", "s1": s["levels"]["s1"], "pp": s["levels"]["pp"], "r1": s["levels"]["r1"]} for s in categorized["small_cap"][:5]],
+        "bse_results_today_count": len(upcoming_today),
+        "official_bse_filings": announcements[:5],
+    }
 
-    # ---------------------------------------------------------
-    # POST 1: DAILY INDEX & MULTI-SEGMENT MARKET OUTLOOK REPORT
-    # ---------------------------------------------------------
-    overview_key = f"{today_key_date}|market_intraday_outlook"
-    if (
-        published_count < MAX_POSTS_PER_RUN
-        and GEMINI_LIMITER.can_call()
-        and not is_key_in_db(overview_key)
-        and not is_similar_to_recent_posts(f"Nifty 50 Bank Nifty Intraday Outlook {today_str}", "Nifty 50 Bank Nifty", recent_posts)
-    ):
-        overview_context = {
-            "report_type": "Daily Intraday Market Data & Multi-Segment Pivot Watchlist",
-            "date": today_str,
-            "indices": index_pulse,
-            "large_cap_movers": [{"name": s["name"], "cmp": s["price"], "move": s["pChange"] + "%", "s1": s["levels"]["s1"], "pp": s["levels"]["pp"], "r1": s["levels"]["r1"]} for s in categorized["large_cap"][:4]],
-            "mid_cap_movers": [{"name": s["name"], "cmp": s["price"], "move": s["pChange"] + "%", "s1": s["levels"]["s1"], "pp": s["levels"]["pp"], "r1": s["levels"]["r1"]} for s in categorized["mid_cap"][:4]],
-            "small_cap_movers": [{"name": s["name"], "cmp": s["price"], "move": s["pChange"] + "%", "s1": s["levels"]["s1"], "pp": s["levels"]["pp"], "r1": s["levels"]["r1"]} for s in categorized["small_cap"][:4]],
-            "bse_results_today_count": len(upcoming_today),
-            "official_bse_filings": announcements[:4],
-        }
+    try:
+        verified = generate_and_verify_200_of_200("Nifty 50 & Bank Nifty", overview_context, today_str)
+    except DailyGeminiQuotaExhausted as qe:
+        log.warning("🛑 %s", qe)
+        return
 
-        try:
-            verified = generate_and_verify_200_of_200("Nifty 50 & Bank Nifty", overview_context, today_str)
-        except DailyGeminiQuotaExhausted as qe:
-            log.warning("🛑 %s", qe)
-            return
+    if not verified:
+        log.warning("🚫 200/200 સ્કોર પાસ ન થવાથી આજની Intraday પોસ્ટ પબ્લિશ કરી નથી.")
+        return
 
-        if verified:
-            slug_id = hashlib.md5(overview_key.encode()).hexdigest()[:10]
-            if index_pulse:
-                nifty_sub = f"NIFTY {index_pulse[0]['level']} | S1 {index_pulse[0]['support']} | R1 {index_pulse[0]['resistance']}"
-            else:
-                nifty_sub = f"NSE & BSE PIVOT WATCHLIST • {today_str}"
+    slug_id = hashlib.md5(overview_key.encode()).hexdigest()[:10]
+    theme_idx = get_total_posted_count()
+    if index_pulse:
+        nifty_sub = f"NIFTY {index_pulse[0]['level']} | S1 {index_pulse[0]['support']} | R1 {index_pulse[0]['resistance']}"
+    else:
+        nifty_sub = f"NIFTY, BANK NIFTY & 15 STOCKS • {today_str}"
 
-            local_thumb_path = create_local_unique_thumbnail(
-                main_label="NIFTY 50 & BANK NIFTY",
-                thumb_headline=verified.get("thumb_headline", "KEY INTRADAY PIVOT LEVELS"),
-                badge_text=verified.get("thumb_badge", "MARKET DATA"),
-                sub_info=nifty_sub,
-                slug_id=slug_id,
-                theme_index=published_count,
-            )
-            movers_chart = generate_intraday_movers_chart(categorized, today_str)
+    local_thumb_path = create_local_unique_thumbnail(
+        main_label="NIFTY 50 & BANK NIFTY",
+        thumb_headline=verified.get("thumb_headline", "KEY INTRADAY PIVOT LEVELS"),
+        badge_text=verified.get("thumb_badge", "INTRADAY PIVOTS"),
+        sub_info=nifty_sub,
+        slug_id=slug_id,
+        theme_index=theme_idx,
+    )
+    movers_chart = generate_intraday_movers_chart(categorized, today_str)
 
-            idx_rows = ""
-            for ip in index_pulse:
-                col = "#b91c1c" if ip["diff_num"] < 0 else "#0f766e"
-                idx_rows += f"""
-                <tr style="border-bottom: 1px solid #e2e8f0;">
-                  <td style="padding:9px 6px; font-weight:700; color:#0f172a;">{html.escape(ip['name'])}</td>
-                  <td style="padding:9px 6px; text-align:right; font-weight:600;">{html.escape(ip['level'])}</td>
-                  <td style="padding:9px 6px; text-align:right; color:{col}; font-weight:700;">{html.escape(ip['change'])}</td>
-                  <td style="padding:9px 6px; text-align:right; color:#b91c1c;">{html.escape(ip['support'])}</td>
-                  <td style="padding:9px 6px; text-align:right; color:#334155; font-weight:600;">{html.escape(ip['pivot'])}</td>
-                  <td style="padding:9px 6px; text-align:right; color:#0f766e; font-weight:700;">{html.escape(ip['resistance'])}</td>
-                </tr>
-                """
+    idx_rows = ""
+    for ip in index_pulse:
+        col = "#b91c1c" if ip["diff_num"] < 0 else "#0f766e"
+        idx_rows += f"""
+        <tr style="border-bottom: 1px solid #e2e8f0;">
+          <td style="padding:9px 6px; font-weight:700; color:#0f172a;">{html.escape(ip['name'])}</td>
+          <td style="padding:9px 6px; text-align:right; font-weight:600;">{html.escape(ip['level'])}</td>
+          <td style="padding:9px 6px; text-align:right; color:{col}; font-weight:700;">{html.escape(ip['change'])}</td>
+          <td style="padding:9px 6px; text-align:right; color:#b91c1c;">{html.escape(ip['support'])}</td>
+          <td style="padding:9px 6px; text-align:right; color:#334155; font-weight:600;">{html.escape(ip['pivot'])}</td>
+          <td style="padding:9px 6px; text-align:right; color:#0f766e; font-weight:700;">{html.escape(ip['resistance'])}</td>
+        </tr>
+        """
 
-            idx_block = ""
-            if idx_rows:
-                idx_block = f"""
-                <div style="background:#ffffff; border:1px solid #cbd5e1; border-radius:10px; padding:15px; margin-bottom:22px; overflow-x:auto;">
-                  <h2 style="margin:0 0 10px 0; font-size:18px; color:#0f172a; border-left:4px solid #1d4ed8; padding-left:10px;">Nifty 50 &amp; Bank Nifty Standard Pivot Levels ({today_str})</h2>
-                  <table style="width:100%; border-collapse:collapse; font-size:13px;">
-                    <thead>
-                      <tr style="background:#f8fafc; border-bottom:2px solid #cbd5e1; color:#0f172a;">
-                        <th style="padding:8px 6px; text-align:left;">Index</th>
-                        <th style="padding:8px 6px; text-align:right;">Spot</th>
-                        <th style="padding:8px 6px; text-align:right;">Change</th>
-                        <th style="padding:8px 6px; text-align:right;">S1</th>
-                        <th style="padding:8px 6px; text-align:right;">Pivot (PP)</th>
-                        <th style="padding:8px 6px; text-align:right;">R1</th>
-                      </tr>
-                    </thead>
-                    <tbody>{idx_rows}</tbody>
-                  </table>
-                </div>
-                """
-
-            seg_block = (
-                build_category_table_html("1. Large Cap Active Movers", "High-liquidity frontline NSE stocks with Standard Pivot levels:", categorized["large_cap"][:4])
-                + build_category_table_html("2. Mid Cap Active Movers", "Active mid-cap counters witnessing session momentum:", categorized["mid_cap"][:4])
-                + build_category_table_html("3. Small Cap Active Movers", "Liquid small-cap stocks with active volume participation:", categorized["small_cap"][:4])
-            )
-
-            cal_li = "".join(f"<li>{html.escape(c)}</li>" for c in upcoming_today[:24])
-            if upcoming_today:
-                cal_inner = (
-                    f"<p style='font-size:14.5px; color:#334155;'>A total of <strong>{len(upcoming_today)} BSE-listed companies</strong> are scheduled today:</p>"
-                    f"<ol style='column-count:2; column-gap:16px; font-size:13.5px; line-height:1.7;'>{cal_li}</ol>"
-                )
-            else:
-                cal_inner = "<p style='font-size:14.5px; color:#334155;'>Check today's official corporate earnings schedule directly on the BSE portal.</p>"
-
-            cal_block = f"""
-            <div style="background:#ffffff; border:1px solid #cbd5e1; border-radius:10px; padding:15px; margin-bottom:22px;">
-              <h2 style="margin:0 0 10px 0; font-size:18px; color:#0f172a; border-left:4px solid #0f766e; padding-left:10px;">Official BSE Results Calendar ({today_str})</h2>
-              {cal_inner}
-              <p style="margin:10px 0 0 0;"><a href="{BSE_FORTH_RESULTS_URL}" target="_blank" rel="nofollow noopener" style="color:#1d4ed8; font-weight:700; text-decoration:none;">View Official BSE Forthcoming Results Schedule</a></p>
-            </div>
-            """
-
-            middle_html = idx_block + seg_block + cal_block
-            full_html, meta_desc = build_complete_article_html(
-                verified, middle_html, movers_chart, recent_posts, "Nifty 50 & Bank Nifty", today_str
-            )
-
-            labels = ["INTRADAY", "MARKET NEWS"] + (["STOCKS RESULT"] if upcoming_today else [])
-            live_url = publish_post_to_site(
-                verified["seo_title"], full_html, labels, meta_desc,
-                local_thumb_path=local_thumb_path,
-            )
-            if live_url:
-                save_key_in_db(overview_key, verified["seo_title"], live_url)
-                recent_posts.insert(0, {"title": verified["seo_title"], "url": live_url, "labels": labels, "iso_date": ist_now.isoformat()})
-                published_count += 1
-                log.info("✅ Published Post #%d (200/200 Verified): %s", published_count, live_url)
-
-                esc_url = html.escape(live_url, quote=True)
-                tg_txt = (
-                    f"📊 <b>{html.escape(verified['seo_title'])}</b>\n\n"
-                    f"{html.escape(verified.get('gujarati_telegram_note', ''))}\n\n"
-                    f'🌐 <a href="{esc_url}"><b>ગુજરાતી, હિન્દી અને English માં પૂરો રિપોર્ટ વાંચો</b></a>\n\n'
-                    f"✅ <b>Market Munafa</b> (માત્ર શૈક્ષણિક માહિતી, રોકાણની સલાહ નથી)"
-                )
-                send_telegram_alert(tg_txt, local_thumb_path=local_thumb_path, photo_url=movers_chart)
-                time.sleep(8)
-
-    # ---------------------------------------------------------
-    # POSTS 2+: INDIVIDUAL DEEP-DIVE STOCK TECHNICAL REPORTS
-    # ---------------------------------------------------------
-    stock_queue = []
-    max_len = max(len(categorized["large_cap"]), len(categorized["mid_cap"]), len(categorized["small_cap"]), 0)
-    for i in range(max_len):
-        for seg_key in ("large_cap", "mid_cap", "small_cap"):
-            if i < len(categorized[seg_key]):
-                stock_queue.append(categorized[seg_key][i])
-
-    for stock in stock_queue:
-        if published_count >= MAX_POSTS_PER_RUN:
-            log.info("Reached MAX_POSTS_PER_RUN (%d). Stopping cleanly.", MAX_POSTS_PER_RUN)
-            break
-
-        if not GEMINI_LIMITER.can_call():
-            log.warning("🛑 Daily Gemini limit (%d/day) reached mid-run. Stopping cleanly.", GEMINI_MAX_PER_DAY)
-            break
-
-        s_name = stock["name"]
-        clean_slug = re.sub(r"[^a-z0-9]", "", s_name.lower())
-        s_key = f"{today_key_date}|stock|{clean_slug}"
-        if is_key_in_db(s_key) or is_similar_to_recent_posts(f"{s_name} Intraday Pivot {today_str}", s_name, recent_posts):
-            continue
-
-        matching_ann = [
-            a["heading"] for a in announcements
-            if s_name.split()[0].lower() in a["company"].lower()
-        ][:2]
-
-        lv = stock["levels"]
-        stock_context = {
-            "report_type": "Single Stock Intraday Technical & Standard Pivot Data",
-            "date": today_str,
-            "company_name": s_name,
-            "nse_ticker": stock["ticker"],
-            "market_cap_segment": stock["cap_label"],
-            "cmp": stock["price"],
-            "previous_close": stock["prev_close_str"],
-            "session_open": stock["open_str"],
-            "session_high": stock["high_str"],
-            "session_low": stock["low_str"],
-            "session_move": f"{stock['change']} ({stock['pChange']}%)",
-            "volume": stock["volume_str"],
-            "52_week_high": stock["high_52w_str"],
-            "52_week_low": stock["low_52w_str"],
-            "standard_pivots": {"S2": lv["s2"], "S1": lv["s1"], "Pivot_PP": lv["pp"], "R1": lv["r1"], "R2": lv["r2"]},
-            "official_bse_announcements": matching_ann or ["No fresh BSE exchange announcement in last 24 hours; technical focus based on price-volume data."],
-        }
-
-        log.info("🔍 Processing Stock #%d/%d: %s (%s | %s%%)", published_count + 1, MAX_POSTS_PER_RUN, s_name, stock["price"], stock["pChange"])
-        try:
-            verified = generate_and_verify_200_of_200(s_name, stock_context, today_str)
-        except DailyGeminiQuotaExhausted as qe:
-            log.warning("🛑 %s", qe)
-            break
-
-        if not verified:
-            continue
-
-        slug_id = hashlib.md5(s_key.encode()).hexdigest()[:10]
-        sign = "+" if not str(stock["pChange"]).startswith("-") else ""
-        sub_line = f"CMP {stock['price']} ({sign}{stock['pChange']}%) | S1 {lv['s1']} | R1 {lv['r1']}"
-
-        local_thumb_path = create_local_unique_thumbnail(
-            main_label=s_name,
-            thumb_headline=verified.get("thumb_headline", f"S1 {lv['s1']} | R1 {lv['r1']} PIVOT"),
-            badge_text=f"{stock['cap_label']} | INTRADAY",
-            sub_info=sub_line,
-            slug_id=slug_id,
-            theme_index=published_count,
-        )
-        pivot_chart = generate_stock_pivot_chart(stock, today_str)
-
-        esc_name = html.escape(s_name)
-        esc_price = html.escape(stock["price"])
-        esc_pchg = html.escape(stock["pChange"])
-        esc_cap = html.escape(stock["cap_label"])
-        esc_open = html.escape(stock["open_str"])
-        esc_prev = html.escape(stock["prev_close_str"])
-        esc_high = html.escape(stock["high_str"])
-        esc_low = html.escape(stock["low_str"])
-        esc_s1 = html.escape(lv["s1"])
-        esc_s2 = html.escape(lv["s2"])
-        esc_r1 = html.escape(lv["r1"])
-        esc_r2 = html.escape(lv["r2"])
-        esc_pp = html.escape(lv["pp"])
-        esc_h52 = html.escape(stock["high_52w_str"])
-        esc_l52 = html.escape(stock["low_52w_str"])
-
-        stock_table_html = f"""
-        <div style="background:#ffffff; border:1px solid #cbd5e1; border-radius:10px; padding:16px; margin-bottom:22px;">
-          <h2 style="margin:0 0 12px 0; font-size:18px; color:#0f172a; border-left:4px solid #0f766e; padding-left:10px;">{esc_name} Intraday Standard Pivot Points &amp; OHLC ({today_str})</h2>
-          <table style="width:100%; border-collapse:collapse; font-size:13.5px;">
-            <tbody>
-              <tr style="border-bottom:1px solid #e2e8f0;"><td style="padding:8px 6px; color:#64748b;">Current Price (CMP)</td><td style="padding:8px 6px; text-align:right; font-weight:700; color:#0f172a;">{esc_price} ({sign}{esc_pchg}%)</td><td style="padding:8px 6px; color:#64748b; border-left:1px solid #e2e8f0;">Segment</td><td style="padding:8px 6px; text-align:right; font-weight:600;">{esc_cap}</td></tr>
-              <tr style="border-bottom:1px solid #e2e8f0; background:#f8fafc;"><td style="padding:8px 6px; color:#64748b;">Open / Prev Close</td><td style="padding:8px 6px; text-align:right; font-weight:600;">{esc_open} / {esc_prev}</td><td style="padding:8px 6px; color:#64748b; border-left:1px solid #e2e8f0;">Day High / Low</td><td style="padding:8px 6px; text-align:right; font-weight:600;">{esc_high} / {esc_low}</td></tr>
-              <tr style="border-bottom:1px solid #e2e8f0;"><td style="padding:8px 6px; color:#64748b;">Support S1 / S2</td><td style="padding:8px 6px; text-align:right; font-weight:700; color:#b91c1c;">{esc_s1} / {esc_s2}</td><td style="padding:8px 6px; color:#64748b; border-left:1px solid #e2e8f0;">Resistance R1 / R2</td><td style="padding:8px 6px; text-align:right; font-weight:700; color:#0f766e;">{esc_r1} / {esc_r2}</td></tr>
-              <tr style="background:#f8fafc;"><td style="padding:8px 6px; color:#64748b;">Central Pivot (PP)</td><td style="padding:8px 6px; text-align:right; font-weight:700; color:#1d4ed8;">{esc_pp}</td><td style="padding:8px 6px; color:#64748b; border-left:1px solid #e2e8f0;">52W High / Low</td><td style="padding:8px 6px; text-align:right; font-weight:600;">{esc_h52} / {esc_l52}</td></tr>
-            </tbody>
+    idx_block = ""
+    if idx_rows:
+        idx_block = f"""
+        <div style="background:#ffffff; border:1px solid #cbd5e1; border-radius:10px; padding:15px; margin-bottom:22px; overflow-x:auto;">
+          <h2 style="margin:0 0 10px 0; font-size:18px; color:#0f172a; border-left:4px solid #1d4ed8; padding-left:10px;">Nifty 50 &amp; Bank Nifty Standard Pivot Levels ({today_str})</h2>
+          <table style="width:100%; border-collapse:collapse; font-size:13px;">
+            <thead>
+              <tr style="background:#f8fafc; border-bottom:2px solid #cbd5e1; color:#0f172a;">
+                <th style="padding:8px 6px; text-align:left;">Index</th>
+                <th style="padding:8px 6px; text-align:right;">Spot</th>
+                <th style="padding:8px 6px; text-align:right;">Change</th>
+                <th style="padding:8px 6px; text-align:right;">S1</th>
+                <th style="padding:8px 6px; text-align:right;">Pivot (PP)</th>
+                <th style="padding:8px 6px; text-align:right;">R1</th>
+              </tr>
+            </thead>
+            <tbody>{idx_rows}</tbody>
           </table>
         </div>
         """
 
-        full_html, meta_desc = build_complete_article_html(
-            verified, stock_table_html, pivot_chart, recent_posts, s_name, today_str
+    seg_block = (
+        build_category_table_html("1. Large Cap Active Movers (Top 5)", "High-liquidity frontline NSE stocks with Standard Pivot levels:", categorized["large_cap"][:5])
+        + build_category_table_html("2. Mid Cap Active Movers (Top 5)", "Active mid-cap counters witnessing session momentum:", categorized["mid_cap"][:5])
+        + build_category_table_html("3. Small Cap Active Movers (Top 5)", "Liquid small-cap stocks with active volume participation:", categorized["small_cap"][:5])
+    )
+
+    cal_li = "".join(f"<li>{html.escape(c)}</li>" for c in upcoming_today[:24])
+    if upcoming_today:
+        cal_inner = (
+            f"<p style='font-size:14.5px; color:#334155;'>A total of <strong>{len(upcoming_today)} BSE-listed companies</strong> are scheduled today:</p>"
+            f"<ol style='column-count:2; column-gap:16px; font-size:13.5px; line-height:1.7;'>{cal_li}</ol>"
         )
+    else:
+        cal_inner = "<p style='font-size:14.5px; color:#334155;'>Check today's official corporate earnings schedule directly on the BSE portal.</p>"
 
-        labels = ["INTRADAY", "MARKET NEWS"]
-        live_url = publish_post_to_site(
-            verified["seo_title"], full_html, labels, meta_desc,
-            local_thumb_path=local_thumb_path,
+    cal_block = f"""
+    <div style="background:#ffffff; border:1px solid #cbd5e1; border-radius:10px; padding:15px; margin-bottom:22px;">
+      <h2 style="margin:0 0 10px 0; font-size:18px; color:#0f172a; border-left:4px solid #0f766e; padding-left:10px;">Official BSE Results Calendar ({today_str})</h2>
+      {cal_inner}
+      <p style="margin:10px 0 0 0;"><a href="{BSE_FORTH_RESULTS_URL}" target="_blank" rel="nofollow noopener" style="color:#1d4ed8; font-weight:700; text-decoration:none;">View Official BSE Forthcoming Results Schedule</a></p>
+    </div>
+    """
+
+    middle_html = idx_block + seg_block + cal_block
+    full_html, meta_desc = build_complete_article_html(
+        verified, middle_html, movers_chart, recent_posts, "Nifty 50 & Bank Nifty", today_str
+    )
+
+    labels = ["INTRADAY", "MARKET NEWS"] + (["STOCKS RESULT"] if upcoming_today else [])
+    live_url = publish_post_to_site(
+        verified["seo_title"], full_html, labels, meta_desc,
+        local_thumb_path=local_thumb_path,
+    )
+    if live_url:
+        save_key_in_db(overview_key, verified["seo_title"], live_url)
+        log.info("✅ Published 1 Single 200/200 Verified Intraday Report on marketmunafa.com: %s", live_url)
+
+        esc_url = html.escape(live_url, quote=True)
+        tg_txt = (
+            f"📊 <b>{html.escape(verified['seo_title'])}</b>\n\n"
+            f"{html.escape(verified.get('gujarati_telegram_note', ''))}\n\n"
+            f'🌐 <a href="{esc_url}"><b>ગુજરાતી, હિન્દી અને English માં પૂરો રિપોર્ટ વાંચો</b></a>\n\n'
+            f"✅ <b>Market Munafa</b> (માત્ર શૈક્ષણિક માહિતી, રોકાણની સલાહ નથી)"
         )
-        if live_url:
-            save_key_in_db(s_key, verified["seo_title"], live_url)
-            recent_posts.insert(0, {"title": verified["seo_title"], "url": live_url, "labels": labels, "iso_date": ist_now.isoformat()})
-            published_count += 1
-            log.info("✅ Published Post #%d/%d (200/200 Verified): %s", published_count, MAX_POSTS_PER_RUN, live_url)
-
-            esc_url = html.escape(live_url, quote=True)
-            tg_txt = (
-                f"📈 <b>{html.escape(verified['seo_title'])}</b>\n"
-                f"💰 <b>CMP:</b> {esc_price} ({sign}{esc_pchg}%)\n"
-                f"📊 <b>S1:</b> <code>{esc_s1}</code> | <b>PP:</b> <code>{esc_pp}</code> | <b>R1:</b> <code>{esc_r1}</code>\n\n"
-                f"{html.escape(verified.get('gujarati_telegram_note', ''))}\n\n"
-                f'🌐 <a href="{esc_url}"><b>ગુજરાતી, હિન્દી અને English માં પૂરો રિપોર્ટ વાંચો</b></a>\n\n'
-                f"✅ <b>Market Munafa</b> (માત્ર શૈક્ષણિક માહિતી, રોકાણની સલાહ નથી)"
-            )
-            send_telegram_alert(tg_txt, local_thumb_path=local_thumb_path, photo_url=pivot_chart)
-            time.sleep(10)
-
-    log.info("🎉 Intraday bot run completed. Total 200/200 verified posts published on marketmunafa.com: %d", published_count)
+        send_telegram_alert(tg_txt, local_thumb_path=local_thumb_path, photo_url=movers_chart)
+    else:
+        log.warning("⚠️ Website publish failed for Intraday report.")
 
 
 if __name__ == "__main__":
