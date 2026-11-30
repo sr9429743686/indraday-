@@ -1555,23 +1555,25 @@ def send_telegram_alert(text_msg, local_thumb_path="", photo_url=""):
 
 
 # ==========================================
-# 10. MAIN RUNNER (STRICTLY 1 COMPREHENSIVE POST PER DAY)
+# 10. MAIN RUNNER (1 POST PER DAY; MANUAL RE-RUN ALLOWED)
 # ==========================================
 def run_intraday_bot():
     init_db()
     ist_now = get_ist_now()
     today_str = ist_now.strftime("%d %b %Y")
     today_key_date = ist_now.strftime("%Y-%m-%d")
+    is_manual_run = os.environ.get("GITHUB_EVENT_NAME", "") == "workflow_dispatch"
 
     log.info(
-        "⏱️ Gemini Quota Remaining Today: %d/%d (Cap: %d/min)",
+        "⏱️ Gemini Quota Remaining Today: %d/%d (Cap: %d/min) | Trigger: %s",
         GEMINI_LIMITER.remaining_today(),
         GEMINI_MAX_PER_DAY,
         GEMINI_MAX_PER_MINUTE,
+        "MANUAL" if is_manual_run else "SCHEDULED",
     )
 
     overview_key = f"{today_key_date}|market_intraday_single_mega_report"
-    if is_key_in_db(overview_key):
+    if not is_manual_run and is_key_in_db(overview_key):
         log.info("⏭️ આજનો (%s) Intraday રિપોર્ટ પહેલેથી પબ્લિશ થઈ ચૂક્યો છે — ડુપ્લીકેટ ટાળવા સ્કિપ કર્યું.", today_str)
         return
 
@@ -1580,7 +1582,7 @@ def run_intraday_bot():
         return
 
     recent_posts = fetch_existing_posts(limit=50)
-    if is_similar_to_recent_posts(f"Nifty 50 Bank Nifty Intraday Outlook {today_str}", "Nifty 50 Bank Nifty", recent_posts):
+    if not is_manual_run and is_similar_to_recent_posts(f"Nifty 50 Bank Nifty Intraday Outlook {today_str}", "Nifty 50 Bank Nifty", recent_posts):
         log.info("⏭️ આજની Nifty/Bank Nifty Intraday પોસ્ટ વેબસાઈટ પર પહેલેથી હાજર છે.")
         return
 
@@ -1611,7 +1613,8 @@ def run_intraday_bot():
         log.warning("🚫 200/200 સ્કોર પાસ ન થવાથી આજની Intraday પોસ્ટ પબ્લિશ કરી નથી.")
         return
 
-    slug_id = hashlib.md5(overview_key.encode()).hexdigest()[:10]
+    save_key = f"{overview_key}|manual_{ist_now.strftime('%H%M%S')}" if is_manual_run else overview_key
+    slug_id = hashlib.md5(save_key.encode()).hexdigest()[:10]
     theme_idx = get_total_posted_count()
     if index_pulse:
         nifty_sub = f"NIFTY {index_pulse[0]['level']} | S1 {index_pulse[0]['support']} | R1 {index_pulse[0]['resistance']}"
@@ -1697,7 +1700,7 @@ def run_intraday_bot():
         local_thumb_path=local_thumb_path,
     )
     if live_url:
-        save_key_in_db(overview_key, verified["seo_title"], live_url)
+        save_key_in_db(save_key, verified["seo_title"], live_url)
         log.info("✅ Published 1 Single 200/200 Verified Intraday Report on marketmunafa.com: %s", live_url)
 
         esc_url = html.escape(live_url, quote=True)
