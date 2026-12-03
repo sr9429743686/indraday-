@@ -13,6 +13,7 @@ import requests
 IST_TZ = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
 PRIMARY_INDEX_PATH = "posts/index.json"
 BACKUP_INDEX_PATH = "posts.json"
+ORDERS_DATA_PATH = "orders/data.json"
 AUTHOR_NAME = os.getenv("AUTHOR_NAME", "Sachin Patel").strip('"\' ')
 
 
@@ -72,11 +73,12 @@ class WebPublisher:
             cut = cut.rsplit("-", 1)[0]
         return cut.strip("-") or text[:max_len].strip("-")
 
-    @staticmethod
-    def _inject_schema_url(body_html: str, post_url: str) -> str:
-        """NewsArticle / Article JSON-LD માં આપોઆપ mainEntityOfPage અને url ઉમેરે છે."""
+    def _inject_schema_url(self, body_html: str, post_url: str) -> str:
+        """NewsArticle / Article JSON-LD માં mainEntityOfPage, url, isAccessibleForFree અને logo.png ઓટો-ફિક્સ કરે છે."""
         if not body_html or not post_url or "application/ld+json" not in body_html:
             return body_html
+
+        logo_url = f"{self.site_base_url}/logo.png"
 
         def _patch_block(match: re.Match) -> str:
             open_tag, raw_json, close_tag = match.group(1), match.group(2), match.group(3)
@@ -95,6 +97,15 @@ class WebPublisher:
                     if "url" not in obj:
                         obj["url"] = post_url
                         changed = True
+                    if "isAccessibleForFree" not in obj:
+                        obj["isAccessibleForFree"] = True
+                        changed = True
+                    pub = obj.get("publisher")
+                    if isinstance(pub, dict) and isinstance(pub.get("logo"), dict):
+                        cur_logo = str(pub["logo"].get("url", ""))
+                        if cur_logo.endswith("/assets/logo.png"):
+                            pub["logo"]["url"] = logo_url
+                            changed = True
 
             if not changed:
                 return match.group(0)
@@ -215,7 +226,7 @@ class WebPublisher:
         safe_author = html.escape(AUTHOR_NAME, quote=True)
         safe_canonical = html.escape(canonical_url, quote=True)
         safe_thumb = html.escape(thumb_url, quote=True)
-        safe_logo = html.escape(f"{self.site_base_url}/assets/logo.png", quote=True)
+        safe_logo = html.escape(f"{self.site_base_url}/logo.png?v=2", quote=True)
 
         if safe_thumb:
             og_image_tags = (
@@ -246,11 +257,14 @@ class WebPublisher:
   <meta name="author" content="{safe_author}" />
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
   <link rel="canonical" href="{safe_canonical}" />
-  <link rel="icon" type="image/png" href="{safe_logo}" />
-  <link rel="apple-touch-icon" href="{safe_logo}" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700;800&family=Noto+Sans+Gujarati:wght@400;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Website Favicon & Google News Logo -->
+  <link rel="icon" type="image/png" sizes="48x48" href="{safe_logo}" />
+  <link rel="icon" type="image/png" sizes="192x192" href="{safe_logo}" />
+  <link rel="shortcut icon" type="image/png" href="{safe_logo}" />
+  <link rel="apple-touch-icon" sizes="180x180" href="{safe_logo}" />
+
+  <!-- Open Graph / Social Preview -->
   <meta property="og:site_name" content="Market Munafa" />
   <meta property="og:locale" content="en_IN" />
   <meta property="og:type" content="article" />
@@ -261,9 +275,31 @@ class WebPublisher:
   <meta property="article:modified_time" content="{pub_date}" />{og_image_tags}
   <meta name="twitter:title" content="{safe_title}" />
   <meta name="twitter:description" content="{safe_desc}" />
+
+  <!-- Google Reader Revenue Manager -->
+  <script async type="application/javascript" src="https://news.google.com/swg/js/v1/swg-basic.js"></script>
+  <script>
+    (self.SWG_BASIC = self.SWG_BASIC || []).push( basicSubscriptions => {{
+      basicSubscriptions.init({{
+        type: "NewsArticle",
+        isPartOfType: ["Product"],
+        isPartOfProductId: "CAowvrvIDA:openaccess",
+        clientOptions: {{ theme: "light", lang: "en-GB" }},
+      }});
+    }});
+  </script>
+
+  <!-- Google AdSense -->
+  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2926661046211880" crossorigin="anonymous"></script>
+
+  <!-- Google Fonts: English (Inter), Gujarati & Hindi (Devanagari) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Devanagari:wght@400;600;700;800&family=Noto+Sans+Gujarati:wght@400;600;700;800&display=swap" rel="stylesheet" />
+
   <style>
     * {{ box-sizing: border-box; margin: 0; padding: 0; }}
-    body {{ font-family: 'Noto Sans Gujarati', 'Noto Sans Devanagari', 'Segoe UI', Roboto, Arial, sans-serif; background: #f1f5f9; color: #0f172a; line-height: 1.75; }}
+    body {{ font-family: 'Inter', 'Noto Sans Gujarati', 'Noto Sans Devanagari', 'Segoe UI', Roboto, Arial, sans-serif; background: #f1f5f9; color: #0f172a; line-height: 1.75; }}
     header {{ background: #0f172a; color: #fff; padding: 14px 20px; text-align: center; }}
     header a.brand {{ color: #facc15; text-decoration: none; font-weight: 800; font-size: 21px; }}
     nav {{ margin-top: 8px; display: flex; justify-content: center; gap: 16px; flex-wrap: wrap; font-size: 14px; }}
@@ -287,6 +323,8 @@ class WebPublisher:
     <a class="brand" href="{self.site_base_url}/">MARKET MUNAFA</a>
     <nav>
       <a href="{self.site_base_url}/">Home</a>
+      <a href="{self.site_base_url}/results.html">Quarterly Results</a>
+      <a href="{self.site_base_url}/orders.html">Order Tracker</a>
       <a href="{self.site_base_url}/tools.html">Free Tools</a>
       <a href="{self.site_base_url}/about.html">About</a>
       <a href="{self.site_base_url}/contact.html">Contact</a>
@@ -359,6 +397,53 @@ class WebPublisher:
 
         self._run_with_conflict_retry(_do_update)
 
+    def upsert_order_tracker_entry(self, order_entry: dict, max_items: int = 1000) -> None:
+        """orders/data.json માં ડુપ્લિકેટ વગર નવો વેરિફાઈડ ઓર્ડર ઉમેરે છે."""
+        def _norm_comp(s: str) -> str:
+            s = re.sub(r"\b(limited|ltd|india|ind|private|pvt|corporation|corp)\b", "", str(s or "").lower())
+            return re.sub(r"[^a-z0-9]+", " ", s).strip()
+
+        def _safe_round_val(val) -> int:
+            try:
+                return round(float(val or 0))
+            except Exception:
+                return 0
+
+        def _do_update():
+            existing = self._read_json_list(ORDERS_DATA_PATH)
+            merged = []
+            seen_urls = set()
+            seen_fps = set()
+
+            for raw in [order_entry] + existing:
+                if not isinstance(raw, dict) or not raw.get("company_name"):
+                    continue
+                u = str(raw.get("article_url") or "").strip().lower()
+                c_key = _norm_comp(raw.get("company_name", ""))
+                val_round = _safe_round_val(raw.get("order_value_cr"))
+                day_key = str(raw.get("iso_date") or "")[:10]
+                fp = f"{c_key}|{val_round}|{day_key}"
+
+                if u and u in seen_urls:
+                    continue
+                if val_round > 0 and fp in seen_fps:
+                    continue
+                if u:
+                    seen_urls.add(u)
+                if val_round > 0:
+                    seen_fps.add(fp)
+                merged.append(raw)
+
+            merged.sort(key=lambda x: str(x.get("iso_date") or ""), reverse=True)
+            encoded = json.dumps(merged[:max_items], ensure_ascii=False, indent=2).encode("utf-8")
+            self._put_file(
+                ORDERS_DATA_PATH,
+                encoded,
+                f"Update {ORDERS_DATA_PATH}: {str(order_entry.get('company_name', 'order'))[:40]}",
+            )
+
+        self._run_with_conflict_retry(_do_update)
+
     def update_sitemap(self, new_url: str, lastmod: str | None = None) -> None:
         today = lastmod or datetime.datetime.now(IST_TZ).strftime("%Y-%m-%d")
         if not new_url.startswith(self.site_base_url):
@@ -388,6 +473,8 @@ class WebPublisher:
             if not xml_text.strip() or "</urlset>" not in xml_text:
                 base_urls = [
                     f"{self.site_base_url}/",
+                    f"{self.site_base_url}/results.html",
+                    f"{self.site_base_url}/orders.html",
                     f"{self.site_base_url}/tools.html",
                     f"{self.site_base_url}/about.html",
                     f"{self.site_base_url}/contact.html",
@@ -539,7 +626,7 @@ class WebPublisher:
             body_html = body_html.replace("__MM_THUMB_URL__", uploaded_thumb)
             final_thumb_url = uploaded_thumb
         elif "__MM_THUMB_URL__" in body_html:
-            body_html = body_html.replace("__MM_THUMB_URL__", f"{self.site_base_url}/assets/logo.png")
+            body_html = body_html.replace("__MM_THUMB_URL__", f"{self.site_base_url}/logo.png")
 
         body_html = body_html.replace("__MM_POST_URL__", post_url)
         body_html = self._inject_schema_url(body_html, post_url)
@@ -619,3 +706,7 @@ def publish_to_website(
         local_thumb_path=local_thumb_path,
     )
     return res["url"]
+
+
+def update_order_tracker(order_entry: dict) -> None:
+    _get_publisher().upsert_order_tracker_entry(order_entry)
