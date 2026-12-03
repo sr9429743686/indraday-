@@ -277,6 +277,26 @@ def enforce_english_digits(obj):
     return obj
 
 
+def clean_grammar_typos(obj):
+    """અંગ્રેજી, ગુજરાતી અને હિન્દીમાં સામાન્ય AI ગ્રામર/ટાઈપો ઓટો-સુધારે છે."""
+    if isinstance(obj, str):
+        s = obj
+        s = re.sub(r"\ban\s+(Rs\.?|₹)", r"a \1", s)
+        s = re.sub(r"\bAn\s+(Rs\.?|₹)", r"A \1", s)
+        s = s.replace("दोपहर 4:00 PM IST", "शाम 4:00 बजे IST")
+        s = s.replace("दोपहर 4:00 PM", "शाम 4:00 बजे")
+        s = s.replace("दोपहर 4 बजे", "शाम 4 बजे")
+        s = s.replace("टिके हुए है", "टिका हुआ है")
+        s = s.replace("પ્રજ ઇન્ડસ્ટ્રીઝ", "પ્રાજ ઇન્ડસ્ટ્રીઝ")
+        s = re.sub(r"\bપ\s+(પોઝિટિવ)", r"\1", s)
+        return s
+    if isinstance(obj, list):
+        return [clean_grammar_typos(x) for x in obj]
+    if isinstance(obj, dict):
+        return {k: clean_grammar_typos(v) for k, v in obj.items()}
+    return obj
+
+
 def fmt_volume(vol):
     try:
         v = float(vol or 0)
@@ -518,9 +538,10 @@ def create_local_unique_thumbnail(main_label, thumb_headline, badge_text, sub_in
 
 
 # ==========================================
-# 5. NSE LIVE SESSION (PRIMARY) + YAHOO FALLBACK
+# 5. NSE LIVE SESSION (PRIMARY) + PREVIOUS-DAY PIVOTS & YAHOO FALLBACK
 # ==========================================
-def calculate_standard_pivots(high_val, low_val, close_val, fallback_price=0.0):
+def calculate_standard_pivots(high_val, low_val, close_val, fallback_price=0.0, is_index=False):
+    """પાછલા પૂર્ણ થયેલા ટ્રેડિંગ દિવસના H, L, C પરથી Standard Pivot Levels ગણે છે."""
     h, l, c = float(high_val or 0), float(low_val or 0), float(close_val or 0)
     if h <= 0 or l <= 0 or c <= 0 or h < l:
         p = float(fallback_price or c or 0)
@@ -530,12 +551,48 @@ def calculate_standard_pivots(high_val, low_val, close_val, fallback_price=0.0):
     pp = (h + l + c) / 3.0
     r1, s1 = (2.0 * pp) - l, (2.0 * pp) - h
     r2, s2 = pp + (h - l), pp - (h - l)
-    _f = lambda v: f"₹{v:,.2f}" if v < 10000 else f"{v:,.1f}"
+    # FIX: ઇન્ડેક્સ માટે '₹' વગર 1 દશાંશ, અને દરેક સ્ટોક (Dixon > 10,000 સહિત) માટે હંમેશા '₹' અને 2 દશાંશ
+    _f = (lambda v: f"{v:,.1f}") if is_index else (lambda v: f"₹{v:,.2f}")
     return {
         "pp": _f(pp), "s1": _f(s1), "s2": _f(s2), "r1": _f(r1), "r2": _f(r2),
         "pp_num": round(pp, 2), "s1_num": round(s1, 2), "s2_num": round(s2, 2),
         "r1_num": round(r1, 2), "r2_num": round(r2, 2),
     }
+
+
+def fetch_prev_day_ohlc_yahoo(symbol):
+    """પાછલા પૂર્ણ થયેલા ટ્રેડિંગ દિવસનો (Previous Trading Session) High, Low, Close લાવે છે."""
+    try:
+        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(symbol, safe='^.')}?interval=1d&range=7d"
+        r = c_requests.get(url, impersonate="chrome120", timeout=8)
+        if r.status_code != 200:
+            return None
+        res_arr = r.json().get("chart", {}).get("result") or []
+        if not res_arr:
+            return None
+        data = res_arr[0]
+        timestamps = data.get("timestamp") or []
+        quote = ((data.get("indicators") or {}).get("quote") or [{}])[0]
+        highs = quote.get("high") or []
+        lows = quote.get("low") or []
+        closes = quote.get("close") or []
+
+        today_ist = get_ist_now().date()
+        valid_days = []
+        for ts, h, l, c in zip(timestamps, highs, lows, closes):
+            if h is None or l is None or c is None or float(h) <= 0 or float(l) <= 0 or float(c) <= 0:
+                continue
+            d_ist = datetime.fromtimestamp(ts, tz=IST_TZ).date()
+            valid_days.append((d_ist, float(h), float(l), float(c)))
+
+        if not valid_days:
+            return None
+
+        prev_days = [row for row in valid_days if row[0] < today_ist]
+        chosen = prev_days[-1] if prev_days else valid_days[-1]
+        return {"high": chosen[1], "low": chosen[2], "close": chosen[3], "date": chosen[0].isoformat()}
+    except Exception:
+        return None
 
 
 def create_nse_session():
@@ -554,47 +611,56 @@ def create_nse_session():
 
 
 def fetch_nse_indices_live(nse_sess, nse_headers):
-    """સીધા NSE allIndices API પરથી આજના Nifty 50 અને Bank Nifty લાવે છે."""
+    """સીધા NSE allIndices API પરથી આજના Spot/Change અને Previous Day H/L/C પરથી Standard Pivots લાવે છે."""
     pulse_list = []
     try:
         r = nse_sess.get("https://www.nseindia.com/api/allIndices", headers=nse_headers, timeout=15)
         if r.status_code != 200:
             return []
         rows = (r.json() or {}).get("data", [])
-        target_map = {"NIFTY 50": "Nifty 50", "NIFTY BANK": "Bank Nifty"}
+        target_map = {
+            "NIFTY 50": ("Nifty 50", "^NSEI"),
+            "NIFTY BANK": ("Bank Nifty", "^NSEBANK"),
+        }
         for item in rows:
             idx_name = str(item.get("index") or "").upper().strip()
             if idx_name not in target_map:
                 continue
+            disp_name, y_sym = target_map[idx_name]
             last_p = float(item.get("last") or 0)
             prev_c = float(item.get("previousClose") or last_p)
-            high_p = float(item.get("high") or last_p)
-            low_p = float(item.get("low") or last_p)
             diff = last_p - prev_c
             pct = float(item.get("percentChange") or ((diff / prev_c) * 100 if prev_c else 0))
-            lv = calculate_standard_pivots(high_p, low_p, last_p, fallback_price=last_p)
+
+            # FIX: Standard Pivot માટે પાછલા પૂર્ણ થયેલા ટ્રેડિંગ દિવસના H/L/C વાપરો
+            prev_ohlc = fetch_prev_day_ohlc_yahoo(y_sym)
+            if prev_ohlc:
+                lv = calculate_standard_pivots(prev_ohlc["high"], prev_ohlc["low"], prev_ohlc["close"], fallback_price=prev_c, is_index=True)
+            else:
+                lv = calculate_standard_pivots(0, 0, 0, fallback_price=prev_c, is_index=True)
+
             pulse_list.append({
-                "name": target_map[idx_name],
+                "name": disp_name,
                 "level": f"{last_p:,.1f}",
                 "change": f"{diff:+.1f} ({pct:+.2f}%)",
                 "diff_num": round(diff, 2),
                 "pct_num": round(pct, 2),
-                "pivot": lv["pp"].replace("₹", ""),
-                "support": lv["s1"].replace("₹", ""),
-                "s2": lv["s2"].replace("₹", ""),
-                "resistance": lv["r1"].replace("₹", ""),
-                "r2": lv["r2"].replace("₹", ""),
+                "pivot": lv["pp"],
+                "support": lv["s1"],
+                "s2": lv["s2"],
+                "resistance": lv["r1"],
+                "r2": lv["r2"],
             })
         if pulse_list:
-            log.info("✅ Fetched live Nifty 50 & Bank Nifty directly from NSE API.")
+            log.info("✅ Fetched live Nifty 50 & Bank Nifty from NSE API with Previous-Day Standard Pivots.")
     except Exception as exc:
         log.warning("NSE allIndices API warning: %s", exc)
     return pulse_list
 
 
 def fetch_nse_index_movers(nse_sess, nse_headers, index_name, cap_label, max_count=5):
-    """સીધા NSE equity-stockIndices પરથી આજના Large/Mid/Small Cap Top Movers લાવે છે."""
-    movers = []
+    """સીધા NSE equity-stockIndices પરથી આજના Top Movers લાવે છે અને Top 5 માટે Previous-Day Pivots ગણે છે."""
+    raw_movers = []
     try:
         url = f"https://www.nseindia.com/api/equity-stockIndices?index={urllib.parse.quote(index_name)}"
         r = nse_sess.get(url, headers=nse_headers, timeout=15)
@@ -614,13 +680,13 @@ def fetch_nse_index_movers(nse_sess, nse_headers, index_name, cap_label, max_cou
             diff = float(row.get("change") or (price - prev_c))
             if price <= 0:
                 continue
-            lv = calculate_standard_pivots(high_p, low_p, price, fallback_price=price)
-            movers.append({
+            raw_movers.append({
                 "name": str((row.get("meta") or {}).get("companyName") or sym).strip()[:28],
                 "ticker": sym,
                 "cap_label": cap_label,
                 "price": f"₹{price:,.2f}",
                 "price_num": round(price, 2),
+                "prev_c_num": prev_c,
                 "open_str": f"₹{open_p:,.2f}",
                 "high_str": f"₹{high_p:,.2f}",
                 "low_str": f"₹{low_p:,.2f}",
@@ -629,10 +695,21 @@ def fetch_nse_index_movers(nse_sess, nse_headers, index_name, cap_label, max_cou
                 "change": f"{diff:+.2f}",
                 "pChange": f"{pct:.2f}",
                 "pct_num": round(pct, 2),
-                "levels": lv,
             })
-        movers.sort(key=lambda x: abs(x["pct_num"]), reverse=True)
-        return movers[:max_count]
+
+        raw_movers.sort(key=lambda x: abs(x["pct_num"]), reverse=True)
+        top_movers = raw_movers[:max_count]
+
+        # માત્ર ફાઇનલ Top 5 સ્ટોક્સ માટે જ પાછલા દિવસના H/L/C લાવીને સાચા Standard Pivots ગણો
+        for m in top_movers:
+            prev_ohlc = fetch_prev_day_ohlc_yahoo(f"{m['ticker']}.NS")
+            if prev_ohlc:
+                m["levels"] = calculate_standard_pivots(prev_ohlc["high"], prev_ohlc["low"], prev_ohlc["close"], fallback_price=m["prev_c_num"], is_index=False)
+            else:
+                m["levels"] = calculate_standard_pivots(0, 0, 0, fallback_price=m["prev_c_num"], is_index=False)
+            m.pop("prev_c_num", None)
+
+        return top_movers
     except Exception as exc:
         log.warning("NSE equity-stockIndices (%s) warning: %s", index_name, exc)
         return []
@@ -658,16 +735,24 @@ def get_nse_preopen_high_buying_stocks(nse_sess, nse_headers, max_count=8):
             sell_qty = float(detail.get("totalSellQuantity") or 0)
             if not symbol or last_p < 50 or buy_qty <= 0 or buy_qty <= sell_qty:
                 continue
-            ratio = round(buy_qty / max(sell_qty, 1.0), 2)
+
+            # FIX: જ્યારે Sell Qty 0 હોય (Upper Circuit / No Sellers), ત્યારે 2136900.0x ને બદલે 'Buyers Only' બતાવો
+            if sell_qty <= 0:
+                sell_qty_str = "0 (No Sellers)"
+                ratio_str = "Buyers Only"
+            else:
+                sell_qty_str = fmt_volume(sell_qty)
+                ratio_str = f"{round(buy_qty / sell_qty, 2):.2f}x"
+
             results.append({
                 "symbol": symbol,
                 "price": f"₹{last_p:,.2f}",
                 "pChange": f"{pct:+.2f}%",
                 "pct_num": round(pct, 2),
                 "buy_qty": fmt_volume(buy_qty),
-                "sell_qty": fmt_volume(sell_qty),
+                "sell_qty": sell_qty_str,
                 "buy_qty_num": buy_qty,
-                "buy_sell_ratio": f"{ratio}x",
+                "buy_sell_ratio": ratio_str,
             })
         results.sort(key=lambda x: (x["pct_num"] > 0, x["buy_qty_num"]), reverse=True)
         if results:
@@ -679,9 +764,9 @@ def get_nse_preopen_high_buying_stocks(nse_sess, nse_headers, max_count=8):
 
 
 # --- YAHOO FALLBACK (ONLY IF NSE BLOCKS GITHUB ACTIONS IP) ---
-def fetch_yahoo_ohlc_snapshot(symbol):
+def fetch_yahoo_ohlc_snapshot(symbol, is_index=False):
     try:
-        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(symbol, safe='^.')}?interval=1d&range=5d"
+        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(symbol, safe='^.')}?interval=1d&range=7d"
         r = c_requests.get(url, impersonate="chrome120", timeout=10)
         if r.status_code != 200:
             return None
@@ -690,30 +775,56 @@ def fetch_yahoo_ohlc_snapshot(symbol):
             return None
         data = res_arr[0]
         meta = data.get("meta") or {}
+        timestamps = data.get("timestamp") or []
         quote = ((data.get("indicators") or {}).get("quote") or [{}])[0]
-        highs = [x for x in (quote.get("high") or []) if x is not None]
-        lows = [x for x in (quote.get("low") or []) if x is not None]
-        closes = [x for x in (quote.get("close") or []) if x is not None]
-        opens = [x for x in (quote.get("open") or []) if x is not None]
-        vols = [x for x in (quote.get("volume") or []) if x is not None]
+        highs = quote.get("high") or []
+        lows = quote.get("low") or []
+        closes = quote.get("close") or []
+        opens = quote.get("open") or []
+        vols = quote.get("volume") or []
 
-        curr = float(meta.get("regularMarketPrice") or (closes[-1] if closes else 0.0))
-        prev = float(meta.get("previousClose") or (closes[-2] if len(closes) >= 2 else curr))
+        valid_closes = [float(x) for x in closes if x is not None]
+        valid_opens = [float(x) for x in opens if x is not None]
+        valid_vols = [float(x) for x in vols if x is not None]
+
+        curr = float(meta.get("regularMarketPrice") or (valid_closes[-1] if valid_closes else 0.0))
+        prev = float(meta.get("previousClose") or (valid_closes[-2] if len(valid_closes) >= 2 else curr))
         if curr <= 0 or prev <= 0:
             return None
 
-        ref_h = float(meta.get("regularMarketDayHigh") or (highs[-1] if highs else curr * 1.01))
-        ref_l = float(meta.get("regularMarketDayLow") or (lows[-1] if lows else curr * 0.99))
-        ref_c = float(closes[-1]) if closes else curr
-        ref_o = float(opens[-1]) if opens else curr
-        vol = float(meta.get("regularMarketVolume") or (vols[-1] if vols else 0))
+        # Previous completed trading day candle for standard pivots
+        today_ist = get_ist_now().date()
+        valid_days = []
+        for ts, h, l, c in zip(timestamps, highs, lows, closes):
+            if h is None or l is None or c is None or float(h) <= 0 or float(l) <= 0 or float(c) <= 0:
+                continue
+            d_ist = datetime.fromtimestamp(ts, tz=IST_TZ).date()
+            valid_days.append((d_ist, float(h), float(l), float(c)))
+
+        prev_days = [row for row in valid_days if row[0] < today_ist]
+        if prev_days:
+            _, p_h, p_l, p_c = prev_days[-1]
+        elif valid_days:
+            _, p_h, p_l, p_c = valid_days[-1]
+        else:
+            p_h, p_l, p_c = 0.0, 0.0, 0.0
+
+        ref_o = float(valid_opens[-1]) if valid_opens else curr
+        vol = float(meta.get("regularMarketVolume") or (valid_vols[-1] if valid_vols else 0))
         diff = curr - prev
         pct = (diff / prev) * 100.0
         return {
-            "price_num": round(curr, 2), "prev_close": round(prev, 2), "open_num": round(ref_o, 2),
-            "high_num": round(ref_h, 2), "low_num": round(ref_l, 2), "volume_str": fmt_volume(vol),
-            "diff_num": round(diff, 2), "pct_num": round(pct, 2), "pChange": f"{pct:.2f}",
-            "change": f"{diff:+.2f}", "levels": calculate_standard_pivots(ref_h, ref_l, ref_c, fallback_price=curr),
+            "price_num": round(curr, 2),
+            "prev_close": round(prev, 2),
+            "open_num": round(ref_o, 2),
+            "high_num": round(p_h or curr, 2),
+            "low_num": round(p_l or curr, 2),
+            "volume_str": fmt_volume(vol),
+            "diff_num": round(diff, 2),
+            "pct_num": round(pct, 2),
+            "pChange": f"{pct:.2f}",
+            "change": f"{diff:+.2f}",
+            "levels": calculate_standard_pivots(p_h, p_l, p_c, fallback_price=prev, is_index=is_index),
         }
     except Exception:
         return None
@@ -728,15 +839,22 @@ def get_index_morning_pulse(nse_sess, nse_headers):
     pulse = fetch_nse_indices_live(nse_sess, nse_headers)
     if pulse:
         return pulse
-    log.info("NSE indices unavailable; using Yahoo fallback with exact previousClose.")
+    log.info("NSE indices unavailable; using Yahoo fallback with Previous-Day Standard Pivots.")
     for name, symbol in [("Nifty 50", "^NSEI"), ("Bank Nifty", "^NSEBANK")]:
-        snap = fetch_yahoo_ohlc_snapshot(symbol)
+        snap = fetch_yahoo_ohlc_snapshot(symbol, is_index=True)
         if snap:
             lv = snap["levels"]
             pulse.append({
-                "name": name, "level": f"{snap['price_num']:,.1f}", "change": f"{snap['diff_num']:+.1f} ({snap['pct_num']:+.2f}%)",
-                "diff_num": snap["diff_num"], "pct_num": snap["pct_num"], "pivot": lv["pp"].replace("₹", ""),
-                "support": lv["s1"].replace("₹", ""), "s2": lv["s2"].replace("₹", ""), "resistance": lv["r1"].replace("₹", ""), "r2": lv["r2"].replace("₹", ""),
+                "name": name,
+                "level": f"{snap['price_num']:,.1f}",
+                "change": f"{snap['diff_num']:+.1f} ({snap['pct_num']:+.2f}%)",
+                "diff_num": snap["diff_num"],
+                "pct_num": snap["pct_num"],
+                "pivot": lv["pp"],
+                "support": lv["s1"],
+                "s2": lv["s2"],
+                "resistance": lv["r1"],
+                "r2": lv["r2"],
             })
     return pulse
 
@@ -744,15 +862,23 @@ def get_index_morning_pulse(nse_sess, nse_headers):
 def _fallback_yahoo_movers(watchlist, cap_label, max_count=5):
     movers = []
     for comp_name, ticker in watchlist:
-        snap = fetch_yahoo_ohlc_snapshot(ticker)
+        snap = fetch_yahoo_ohlc_snapshot(ticker, is_index=False)
         if snap:
             movers.append({
-                "name": comp_name, "ticker": ticker.replace(".NS", ""), "cap_label": cap_label,
-                "price": f"₹{snap['price_num']:,.2f}", "price_num": snap["price_num"],
-                "open_str": f"₹{snap['open_num']:,.2f}", "high_str": f"₹{snap['high_num']:,.2f}",
-                "low_str": f"₹{snap['low_num']:,.2f}", "prev_close_str": f"₹{snap['prev_close']:,.2f}",
-                "volume_str": snap["volume_str"], "change": snap["change"], "pChange": snap["pChange"],
-                "pct_num": snap["pct_num"], "levels": snap["levels"],
+                "name": comp_name,
+                "ticker": ticker.replace(".NS", ""),
+                "cap_label": cap_label,
+                "price": f"₹{snap['price_num']:,.2f}",
+                "price_num": snap["price_num"],
+                "open_str": f"₹{snap['open_num']:,.2f}",
+                "high_str": f"₹{snap['high_num']:,.2f}",
+                "low_str": f"₹{snap['low_num']:,.2f}",
+                "prev_close_str": f"₹{snap['prev_close']:,.2f}",
+                "volume_str": snap["volume_str"],
+                "change": snap["change"],
+                "pChange": snap["pChange"],
+                "pct_num": snap["pct_num"],
+                "levels": snap["levels"],
             })
     movers.sort(key=lambda x: abs(x["pct_num"]), reverse=True)
     return movers[:max_count]
@@ -765,11 +891,24 @@ def get_categorized_intraday_stocks(nse_sess, nse_headers):
     return {"large_cap": large, "mid_cap": mid, "small_cap": small}
 
 
+def _short_chart_label(name, ticker):
+    """ચાર્ટમાં સ્ટોકના નામ અડધા ન કપાય તે માટે ક્લીન શોર્ટ લેબલ બનાવે છે."""
+    clean = str(name or ticker).strip()
+    if len(clean) <= 16:
+        return clean
+    for suffix in (" International", " Technologies", " Industries", " Limited", " Ltd.", " Ltd", " Corporation", " Corp", " Enterprises"):
+        if clean.endswith(suffix):
+            trimmed = clean[:-len(suffix)].strip()
+            if trimmed and len(trimmed) <= 16:
+                return trimmed
+    return str(ticker or clean[:16]).strip()[:16]
+
+
 def generate_intraday_movers_chart(categories, today_str):
     combined = categories.get("large_cap", [])[:2] + categories.get("mid_cap", [])[:2] + categories.get("small_cap", [])[:2]
     if not combined:
         return ""
-    labels = [s["name"][:14] for s in combined]
+    labels = [_short_chart_label(s["name"], s.get("ticker", "")) for s in combined]
     data_vals = [round(s["pct_num"], 2) for s in combined]
     colors = ["#0f766e" if v >= 0 else "#b91c1c" for v in data_vals]
     chart_cfg = {
@@ -790,17 +929,30 @@ def generate_intraday_movers_chart(categories, today_str):
 # 6. OFFICIAL BSE ANNOUNCEMENTS, CALENDAR & AFTER-4PM ORDER POSTS
 # ==========================================
 def get_after_hours_order_posts(recent_posts, max_count=6):
-    """વેબસાઈટ પર ગઈકાલે સાંજે 4:00 PM IST પછી પબ્લિશ થયેલા ઓર્ડર/કોન્ટ્રેક્ટ વાળા શેર્સ."""
+    """વેબસાઈટ પર પાછલા ટ્રેડિંગ દિવસના 4:00 PM IST પછી પબ્લિશ થયેલા માત્ર સાચા ઓર્ડર/કોન્ટ્રેક્ટ વાળા શેર્સ."""
     ist_now = get_ist_now()
     days_back = 3 if ist_now.weekday() == 0 else 1
     cutoff_dt = (ist_now - timedelta(days=days_back)).replace(hour=16, minute=0, second=0, microsecond=0)
-    order_keywords = ("order", "contract", "bagged", "bags", "wins", "secures", "loa", "award", "project")
+    cutoff_label = cutoff_dt.strftime("%d %b, 4:00 PM IST")
+
+    # FIX: વર્ડ-બાઉન્ડ્રી Regex જેથી 'offload'/'loan' માંથી 'loa' કે 'derivative contracts' ભૂલથી મેચ ન થાય
+    order_pattern = re.compile(
+        r"\b(work\s+orders?|orders?|epc\s+contracts?|contracts?|bagged|bags|wins|won|secures|secured|loa|letter\s+of\s+award|awarded|project\s+worth)\b",
+        flags=re.I,
+    )
+    exclude_pattern = re.compile(
+        r"\b(derivative\s+contracts?|currency\s+derivatives?|futures?\s+contracts?|options?\s+contracts?|sebi\s+nod|exposure\s+limits?|offload|stake\s+sale|pledges?|mps\s+norms?)\b",
+        flags=re.I,
+    )
+
     order_posts = []
     for rp in (recent_posts or []):
         title = str(rp.get("title") or "").strip()
         url = str(rp.get("url") or "").strip()
         iso_raw = str(rp.get("iso_date") or "").strip()
-        if not title or not url or not iso_raw or not any(kw in title.lower() for kw in order_keywords):
+        if not title or not url or not iso_raw:
+            continue
+        if not order_pattern.search(title) or exclude_pattern.search(title):
             continue
         try:
             post_dt = datetime.fromisoformat(iso_raw)
@@ -809,12 +961,16 @@ def get_after_hours_order_posts(recent_posts, max_count=6):
             if post_dt >= cutoff_dt:
                 if url.startswith("/"):
                     url = f"{BLOG_BASE_URL}{url}"
-                order_posts.append({"title": title, "url": url, "published_time": post_dt.strftime("%d %b, %I:%M %p IST")})
+                order_posts.append({
+                    "title": title,
+                    "url": url,
+                    "published_time": post_dt.strftime("%d %b, %I:%M %p IST"),
+                })
         except Exception:
             continue
         if len(order_posts) >= max_count:
             break
-    return order_posts
+    return order_posts, cutoff_label
 
 
 def get_official_bse_announcements():
@@ -1029,17 +1185,19 @@ def run_hard_python_gate(bundle):
     return (100 if not failures else max(0, 100 - len(failures) * 15)), failures
 
 
-def step1_draft_english_report(topic_label, context_data, today_str):
+def step1_draft_english_report(topic_label, context_data, today_str, cutoff_label):
     prompt = f"""
 You are a senior Mumbai technical market analyst writing in the crisp, calm voice of Mint or Business Standard for 'Market Munafa'.
 Write ONE comprehensive, 100% ORIGINAL Intraday Technical & Multi-Segment Pivot Data report for {today_str} covering:
-1. Nifty 50 & Bank Nifty live levels and Standard Pivot Zones (S1, PP, R1).
-2. NSE 9:00-9:15 AM Pre-Open High Buying Demand stocks (if present in data).
-3. Stocks in Focus with major orders announced after 4:00 PM IST (if present in data — strictly educational watchlist, NO buy/sell tips).
+1. Nifty 50 & Bank Nifty live levels and Previous-Day Standard Pivot Zones (S1, PP, R1).
+2. NSE 9:00-9:15 AM Pre-Open High Buying Demand stocks (if present in data; note "Buyers Only" where sell_qty is 0).
+3. Stocks in Focus with major orders announced after previous close ({cutoff_label}) (if present in data — strictly educational watchlist, NO buy/sell tips).
 4. Active Large Cap, Mid Cap & Small Cap NSE movers.
 
 STRICT RULES:
 - Zero buy/sell tips, zero trading verdict, zero guaranteed profit claims, zero markdown (** or ##).
+- Use natural Indian English grammar (write "a ₹472 crore order" or "a Rs 472 crore order" — NEVER "an Rs").
+- Clearly refer to after-hours order wins as announced "after previous close ({cutoff_label})".
 - Total English words: 580-750 words. Match every number 100% with the verified data below.
 
 VERIFIED LIVE NSE/BSE DATA ({topic_label}):
@@ -1057,13 +1215,13 @@ Return ONLY valid JSON:
     "hooks": ["Point 1", "Point 2", "Point 3", "Point 4"],
     "sections": [
       {{"heading": "Nifty 50 & Bank Nifty Standard Pivot Structure ({today_str})", "body": "160-185 words."}},
-      {{"heading": "NSE Pre-Open Buying Demand & Post-4 PM Order Stocks in Focus", "body": "170-195 words."}},
+      {{"heading": "NSE Pre-Open Buying Demand & Post-Market Order Stocks in Focus", "body": "170-195 words."}},
       {{"heading": "Active Large Cap, Mid Cap & Small Cap Movers Breakdown", "body": "150-175 words."}}
     ],
     "faqs": [
       {{"q": "What are the key Nifty 50 and Bank Nifty pivot levels for {today_str}?", "a": "Direct 2-sentence factual answer."}},
       {{"q": "Which stocks saw high buying demand in today's NSE pre-open session?", "a": "Direct 2-sentence factual answer."}},
-      {{"q": "Which order-win stocks announced after 4:00 PM IST are in focus today?", "a": "Direct 2-sentence factual answer."}}
+      {{"q": "Which order-win stocks announced after previous close ({cutoff_label}) are in focus today?", "a": "Direct 2-sentence factual answer."}}
     ]
   }}
 }}
@@ -1073,6 +1231,11 @@ Return ONLY valid JSON:
 
 def step2_write_native_indic_pack(en_pack, topic_label, lang_code, lang_name):
     style = "Divya Bhaskar Business (natural everyday Gujarati)" if lang_code == "gu" else "Mint Hindi (natural contemporary Hindi)"
+    lang_specific = (
+        "- Use accurate Gujarati spellings (e.g., પ્રાજ ઇન્ડસ્ટ્રીઝ, સાંજે 4:00 વાગ્યા પછી) with zero stray characters or typos."
+        if lang_code == "gu"
+        else "- Use accurate Hindi time & grammar (e.g., शाम 4:00 बजे IST — NEVER दोपहर 4:00 PM; check masculine/feminine verb agreement like टिका हुआ है)."
+    )
     extra = ',\n  "gujarati_telegram_note": "2 crisp neutral Gujarati sentences summarizing Nifty 50, Bank Nifty, Pre-Open buying & order stocks"' if lang_code == "gu" else ""
     prompt = f"""
 You are a veteran native {lang_name} stock market journalist writing in the style of {style}.
@@ -1081,6 +1244,7 @@ RULES:
 1. WRITE EVERY FIELD (`lead`, `highlights`, `hooks`, EVERY section `heading` & `body`, and EVERY FAQ `q` & `a`) IN {lang_name} SCRIPT. NEVER leave headings or FAQ questions in English.
 2. Keep ALL numbers in English digits (0-9) and stock/index names & acronyms (`Nifty 50`, `Bank Nifty`, `NSE`, `BSE`, `Pivot`, `S1`, `R1`, `CMP`) in English.
 3. Zero buy/sell advice, zero markdown (** or ##).
+4. {lang_specific}
 
 VERIFIED ENGLISH REPORT:
 {json.dumps(en_pack, ensure_ascii=False)}
@@ -1105,28 +1269,30 @@ Return ONLY valid JSON:
 }}
 """
     parsed = parse_json_safely(call_ai_json(prompt, temperature=0.3))
-    return enforce_english_digits(parsed) if parsed else None
+    return clean_grammar_typos(enforce_english_digits(parsed)) if parsed else None
 
 
 def step3_chief_editor_audit_and_fix(bundle, context_data, py_failures):
-    alerts = "CRITICAL ERRORS TO FIX:\n- " + "\n- ".join(py_failures) if py_failures else "Python Gate passed 100/100. Perform final factual & neutrality audit."
+    alerts = "CRITICAL ERRORS TO FIX:\n- " + "\n- ".join(py_failures) if py_failures else "Python Gate passed 100/100. Perform final factual, grammar & neutrality audit."
     prompt = f"""
 You are the Strict Chief Editor of 'Market Munafa'. Audit and FIX every issue in this trilingual JSON against the Verified Live NSE/BSE Data.
 {alerts}
-Give `"editor_score": 100` ONLY IF every number, Gujarati/Hindi script purity (including headings & FAQ questions), and SEBI neutrality is 100% flawless.
+Also check for any English grammar errors (never "an Rs"), Hindi time/grammar errors (use शाम 4:00 बजे, not दोपहर 4:00 PM), or Gujarati stray-letter typos.
+Give `"editor_score": 100` ONLY IF every number, Gujarati/Hindi script purity (including headings & FAQ questions), grammar, and SEBI neutrality is 100% flawless.
 Return ONLY valid JSON with all original keys PLUS `"editor_score"` (0-100) and `"issues_found"` (list).
 
 VERIFIED DATA: {json.dumps(context_data, ensure_ascii=False)}
 CURRENT BUNDLE: {json.dumps(bundle, ensure_ascii=False)}
 """
     parsed = parse_json_safely(call_ai_json(prompt, temperature=0.1))
-    return enforce_english_digits(parsed) if parsed else None
+    return clean_grammar_typos(enforce_english_digits(parsed)) if parsed else None
 
 
-def generate_and_verify_200_of_200(topic_label, context_data, today_str):
-    en_base = step1_draft_english_report(topic_label, context_data, today_str)
+def generate_and_verify_200_of_200(topic_label, context_data, today_str, cutoff_label):
+    en_base = step1_draft_english_report(topic_label, context_data, today_str, cutoff_label)
     if not en_base or not en_base.get("en_pack"):
         return None
+    en_base = clean_grammar_typos(en_base)
     en_pack = en_base.pop("en_pack")
     time.sleep(1.5)
     gu_res = step2_write_native_indic_pack(en_pack, topic_label, "gu", "Gujarati")
@@ -1141,7 +1307,7 @@ def generate_and_verify_200_of_200(topic_label, context_data, today_str):
     bundle = dict(en_base)
     bundle["lang_packs"] = {"en": en_pack, "gu": gu_res["pack"], "hi": hi_res["pack"]}
     bundle["gujarati_telegram_note"] = gu_res.get("gujarati_telegram_note", "")
-    bundle = enforce_english_digits(bundle)
+    bundle = clean_grammar_typos(enforce_english_digits(bundle))
 
     for rnd in range(1, MAX_AUDIT_FIX_ROUNDS + 1):
         pre_py_score, pre_py_failures = run_hard_python_gate(bundle)
@@ -1153,7 +1319,7 @@ def generate_and_verify_200_of_200(topic_label, context_data, today_str):
         post_py_score, post_py_failures = run_hard_python_gate(audited)
         log.info("Round %d -> Python: %d/100 + Editor: %d/100 = %d/200", rnd, post_py_score, editor_score, post_py_score + editor_score)
         if (post_py_score + editor_score) >= REQUIRED_TOTAL_SCORE and post_py_score == 100 and editor_score == 100 and not post_py_failures:
-            return audited
+            return clean_grammar_typos(audited)
         bundle = {k: v for k, v in audited.items() if k not in ("editor_score", "issues_found")}
         time.sleep(2.5)
     return None
@@ -1276,10 +1442,11 @@ def build_complete_article_html(verified_data, middle_data_html, chart_url, rela
     bot_hi = _render_bottom_analysis_panel_html("hi", False, f"{topic_label} से जुड़े मुख्य प्रश्न (FAQs)", hi_p["sections"], hi_p["faqs"])
 
     esc_title_attr = html.escape(post_title, quote=True)
+    # FIX: ચાર્ટનું સાચું હેડિંગ અને Alt ટેક્સ્ટ
     chart_block = f"""
         <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; margin: 18px 0 22px 0; text-align: center;">
-          <h3 style="margin: 0 0 10px 0; font-size: 16.5px; color: #0f172a;">{html.escape(topic_label)} Intraday Visual Chart ({today_str})</h3>
-          <img src="{chart_url}" alt="{html.escape(topic_label)} Chart" width="720" height="360" loading="lazy" style="max-width: 100%; height: auto; border-radius: 8px;" />
+          <h3 style="margin: 0 0 10px 0; font-size: 16.5px; color: #0f172a;">Active NSE Movers: Large, Mid &amp; Small Cap Visual Chart ({today_str})</h3>
+          <img src="{chart_url}" alt="Active NSE Large, Mid and Small Cap Movers Chart ({today_str})" width="720" height="360" loading="lazy" style="max-width: 100%; height: auto; border-radius: 8px;" />
         </div>
     """ if chart_url else ""
 
@@ -1291,14 +1458,22 @@ def build_complete_article_html(verified_data, middle_data_html, chart_url, rela
     faq_schema_list = [{"@type": "Question", "name": clean_md(f["q"]), "acceptedAnswer": {"@type": "Answer", "text": clean_md(f["a"])}} for f in (en_p.get("faqs") or [])]
     schema_json = json.dumps([
         {
-            "@context": "https://schema.org", "@type": "NewsArticle", "headline": post_title, "description": clean_md(meta_desc)[:155],
-            "articleSection": "Indian Stock Market", "inLanguage": "en-IN", "image": [hero_placeholder], "datePublished": iso_date, "dateModified": iso_date,
+            "@context": "https://schema.org",
+            "@type": "NewsArticle",
+            "headline": post_title,
+            "description": clean_md(meta_desc)[:155],
+            "articleSection": "Indian Stock Market",
+            "inLanguage": "en-IN",
+            "image": [hero_placeholder],
+            "datePublished": iso_date,
+            "dateModified": iso_date,
             "author": {"@type": "Person", "name": AUTHOR_NAME, "url": f"{BLOG_BASE_URL}/about.html", "jobTitle": "Founder & Financial Editor, Market Munafa"},
             "publisher": {"@type": "Organization", "name": "Market Munafa", "url": BLOG_BASE_URL, "logo": {"@type": "ImageObject", "url": SITE_LOGO_URL}},
         },
         {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": faq_schema_list},
     ], ensure_ascii=False)
 
+    # FIX: ડબલ ઓથર બાયલાઈન કાઢીને ક્લીન ડેટા ટાઈમસ્ટેમ્પ રાખ્યો છે (ઓથર નામ પેજના ઉપરના .meta માં પહેલેથી આવે છે)
     full_html = f"""
     <article id="mm-post-{uid}" style="font-family: 'Noto Sans Gujarati', 'Noto Sans Devanagari', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 800px; margin: 0 auto; color: #1e293b; line-height: 1.8; box-sizing: border-box;">
       <style>
@@ -1311,7 +1486,7 @@ def build_complete_article_html(verified_data, middle_data_html, chart_url, rela
         <figcaption style="font-size: 12.5px; color: #64748b; margin-top: 6px;">{html.escape(post_title)} | Market Munafa</figcaption>
       </figure>
       <div style="font-size: 13px; color: #64748b; text-align: center; margin-bottom: 14px;">
-        Updated: <time datetime="{iso_date}">{display_time}</time> &nbsp;|&nbsp; By {html.escape(AUTHOR_NAME)} (Market Munafa Desk)
+        Market Data Snapshot: <time datetime="{iso_date}">{display_time}</time> &nbsp;|&nbsp; Source: NSE &amp; BSE Official Data
       </div>
       <div class="mm-langbar">
         <button type="button" class="mm-lbtn active" onclick="mmSwitchIntraLang('{uid}','en',this)">English</button>
@@ -1423,15 +1598,17 @@ def run_intraday_bot():
     index_pulse = get_index_morning_pulse(nse_sess, nse_headers)
     preopen_buying = get_nse_preopen_high_buying_stocks(nse_sess, nse_headers, max_count=8)
     categorized = get_categorized_intraday_stocks(nse_sess, nse_headers)
-    after_hours_orders = get_after_hours_order_posts(recent_posts, max_count=6)
+    after_hours_orders, cutoff_label = get_after_hours_order_posts(recent_posts, max_count=6)
     announcements = get_official_bse_announcements()
     upcoming_today = get_official_bse_results_calendar()
 
     overview_context = {
         "report_type": "Daily Live NSE/BSE Intraday Data, Pre-Open Buying & Order Watchlist",
         "date": today_str,
+        "pivot_calculation_basis": "Previous Completed Trading Day High, Low, Close",
         "indices": index_pulse,
         "nse_preopen_high_buying_900_to_915": preopen_buying,
+        "after_previous_close_cutoff": cutoff_label,
         "after_4pm_order_stocks_to_watch": after_hours_orders,
         "large_cap_movers": [{"name": s["name"], "cmp": s["price"], "move": s["pChange"] + "%", "s1": s["levels"]["s1"], "pp": s["levels"]["pp"], "r1": s["levels"]["r1"]} for s in categorized["large_cap"][:5]],
         "mid_cap_movers": [{"name": s["name"], "cmp": s["price"], "move": s["pChange"] + "%", "s1": s["levels"]["s1"], "pp": s["levels"]["pp"], "r1": s["levels"]["r1"]} for s in categorized["mid_cap"][:5]],
@@ -1441,7 +1618,7 @@ def run_intraday_bot():
     }
 
     try:
-        verified = generate_and_verify_200_of_200("Nifty 50 & Bank Nifty", overview_context, today_str)
+        verified = generate_and_verify_200_of_200("Nifty 50 & Bank Nifty", overview_context, today_str, cutoff_label)
     except DailyGeminiQuotaExhausted as qe:
         log.warning("🛑 %s", qe)
         return
@@ -1499,7 +1676,7 @@ def run_intraday_bot():
         </div>
         """
 
-    # 3. Stocks in Focus: Post 4:00 PM Order Wins
+    # 3. Stocks in Focus: Post Previous-Close Order Wins
     orders_block = ""
     if after_hours_orders:
         ord_li = "".join(
@@ -1508,7 +1685,7 @@ def run_intraday_bot():
         )
         orders_block = f"""
         <div style="background:#f8fafc; border:1px solid #cbd5e1; border-left:4px solid #ea580c; border-radius:10px; padding:15px 18px; margin-bottom:22px;">
-          <h2 style="margin:0 0 6px 0; font-size:18px; color:#0f172a;">Stocks in Focus: Major Orders Announced After 4:00 PM IST</h2>
+          <h2 style="margin:0 0 6px 0; font-size:18px; color:#0f172a;">Stocks in Focus: Order Wins Announced After Previous Close ({html.escape(cutoff_label)})</h2>
           <p style="margin:0 0 10px 0; font-size:13.5px; color:#475569;">Companies that disclosed new orders/contracts after market hours (track opening price action &amp; volume; educational study only):</p>
           <ul style="margin:0; padding-left:20px; font-size:14.5px; line-height:1.7;">{ord_li}</ul>
         </div>
