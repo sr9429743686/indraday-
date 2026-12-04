@@ -551,7 +551,6 @@ def calculate_standard_pivots(high_val, low_val, close_val, fallback_price=0.0, 
     pp = (h + l + c) / 3.0
     r1, s1 = (2.0 * pp) - l, (2.0 * pp) - h
     r2, s2 = pp + (h - l), pp - (h - l)
-    # FIX: ઇન્ડેક્સ માટે '₹' વગર 1 દશાંશ, અને દરેક સ્ટોક (Dixon > 10,000 સહિત) માટે હંમેશા '₹' અને 2 દશાંશ
     _f = (lambda v: f"{v:,.1f}") if is_index else (lambda v: f"₹{v:,.2f}")
     return {
         "pp": _f(pp), "s1": _f(s1), "s2": _f(s2), "r1": _f(r1), "r2": _f(r2),
@@ -632,7 +631,6 @@ def fetch_nse_indices_live(nse_sess, nse_headers):
             diff = last_p - prev_c
             pct = float(item.get("percentChange") or ((diff / prev_c) * 100 if prev_c else 0))
 
-            # FIX: Standard Pivot માટે પાછલા પૂર્ણ થયેલા ટ્રેડિંગ દિવસના H/L/C વાપરો
             prev_ohlc = fetch_prev_day_ohlc_yahoo(y_sym)
             if prev_ohlc:
                 lv = calculate_standard_pivots(prev_ohlc["high"], prev_ohlc["low"], prev_ohlc["close"], fallback_price=prev_c, is_index=True)
@@ -700,7 +698,6 @@ def fetch_nse_index_movers(nse_sess, nse_headers, index_name, cap_label, max_cou
         raw_movers.sort(key=lambda x: abs(x["pct_num"]), reverse=True)
         top_movers = raw_movers[:max_count]
 
-        # માત્ર ફાઇનલ Top 5 સ્ટોક્સ માટે જ પાછલા દિવસના H/L/C લાવીને સાચા Standard Pivots ગણો
         for m in top_movers:
             prev_ohlc = fetch_prev_day_ohlc_yahoo(f"{m['ticker']}.NS")
             if prev_ohlc:
@@ -736,7 +733,6 @@ def get_nse_preopen_high_buying_stocks(nse_sess, nse_headers, max_count=8):
             if not symbol or last_p < 50 or buy_qty <= 0 or buy_qty <= sell_qty:
                 continue
 
-            # FIX: જ્યારે Sell Qty 0 હોય (Upper Circuit / No Sellers), ત્યારે 2136900.0x ને બદલે 'Buyers Only' બતાવો
             if sell_qty <= 0:
                 sell_qty_str = "0 (No Sellers)"
                 ratio_str = "Buyers Only"
@@ -792,7 +788,6 @@ def fetch_yahoo_ohlc_snapshot(symbol, is_index=False):
         if curr <= 0 or prev <= 0:
             return None
 
-        # Previous completed trading day candle for standard pivots
         today_ist = get_ist_now().date()
         valid_days = []
         for ts, h, l, c in zip(timestamps, highs, lows, closes):
@@ -928,14 +923,27 @@ def generate_intraday_movers_chart(categories, today_str):
 # ==========================================
 # 6. OFFICIAL BSE ANNOUNCEMENTS, CALENDAR & AFTER-4PM ORDER POSTS
 # ==========================================
-def get_after_hours_order_posts(recent_posts, max_count=6):
-    """વેબસાઈટ પર પાછલા ટ્રેડિંગ દિવસના 4:00 PM IST પછી પબ્લિશ થયેલા માત્ર સાચા ઓર્ડર/કોન્ટ્રેક્ટ વાળા શેર્સ."""
+def get_after_hours_order_posts(recent_posts, max_count=None):
+    """
+    સોમવારે: શુક્રવાર 4:00 PM IST થી સોમવાર સવારે 9:00 AM IST સુધીના બધા જ ઓર્ડર લાવે છે.
+    મંગળ થી શુક્રવાર: પાછલા દિવસના 4:00 PM IST પછીના બધા જ ઓર્ડર લાવે છે.
+    max_count=None હોવાથી જેટલા હોય તે બધા ઓર્ડરની લિંક આવશે.
+    """
     ist_now = get_ist_now()
-    days_back = 3 if ist_now.weekday() == 0 else 1
-    cutoff_dt = (ist_now - timedelta(days=days_back)).replace(hour=16, minute=0, second=0, microsecond=0)
-    cutoff_label = cutoff_dt.strftime("%d %b, 4:00 PM IST")
+    is_monday = ist_now.weekday() == 0
 
-    # FIX: વર્ડ-બાઉન્ડ્રી Regex જેથી 'offload'/'loan' માંથી 'loa' કે 'derivative contracts' ભૂલથી મેચ ન થાય
+    if is_monday:
+        # માત્ર સોમવાર માટે: શુક્રવાર 4:00 PM IST થી સોમવાર સવારે 9:00 AM IST
+        cutoff_dt = (ist_now - timedelta(days=3)).replace(hour=16, minute=0, second=0, microsecond=0)
+        end_dt = ist_now.replace(hour=9, minute=0, second=0, microsecond=0)
+        cutoff_label = f"{cutoff_dt.strftime('%a %d %b, 4:00 PM')} to {end_dt.strftime('%a %d %b, 9:00 AM IST')}"
+    else:
+        # મંગળ થી શુક્રવાર: પાછલા દિવસના 4:00 PM IST પછીના (પહેલાં જેવું જ)
+        cutoff_dt = (ist_now - timedelta(days=1)).replace(hour=16, minute=0, second=0, microsecond=0)
+        end_dt = None
+        cutoff_label = cutoff_dt.strftime("%d %b, 4:00 PM IST")
+
+    # વર્ડ-બાઉન્ડ્રી Regex જેથી 'offload'/'loan' માંથી 'loa' કે 'derivative contracts' ભૂલથી મેચ ન થાય
     order_pattern = re.compile(
         r"\b(work\s+orders?|orders?|epc\s+contracts?|contracts?|bagged|bags|wins|won|secures|secured|loa|letter\s+of\s+award|awarded|project\s+worth)\b",
         flags=re.I,
@@ -946,6 +954,8 @@ def get_after_hours_order_posts(recent_posts, max_count=6):
     )
 
     order_posts = []
+    seen_urls = set()
+
     for rp in (recent_posts or []):
         title = str(rp.get("title") or "").strip()
         url = str(rp.get("url") or "").strip()
@@ -955,12 +965,20 @@ def get_after_hours_order_posts(recent_posts, max_count=6):
         if not order_pattern.search(title) or exclude_pattern.search(title):
             continue
         try:
-            post_dt = datetime.fromisoformat(iso_raw)
+            post_dt = datetime.fromisoformat(iso_raw.replace("Z", "+00:00"))
             if post_dt.tzinfo is None:
                 post_dt = post_dt.replace(tzinfo=IST_TZ)
-            if post_dt >= cutoff_dt:
+            else:
+                post_dt = post_dt.astimezone(IST_TZ)
+
+            in_window = (cutoff_dt <= post_dt <= end_dt) if end_dt is not None else (post_dt >= cutoff_dt)
+            if in_window:
                 if url.startswith("/"):
                     url = f"{BLOG_BASE_URL}{url}"
+                norm_url = url.rstrip("/").lower()
+                if norm_url in seen_urls:
+                    continue
+                seen_urls.add(norm_url)
                 order_posts.append({
                     "title": title,
                     "url": url,
@@ -968,8 +986,10 @@ def get_after_hours_order_posts(recent_posts, max_count=6):
                 })
         except Exception:
             continue
-        if len(order_posts) >= max_count:
+        if max_count is not None and len(order_posts) >= max_count:
             break
+
+    log.info("✅ Found %d order posts for window (%s).", len(order_posts), cutoff_label)
     return order_posts, cutoff_label
 
 
@@ -1191,13 +1211,13 @@ You are a senior Mumbai technical market analyst writing in the crisp, calm voic
 Write ONE comprehensive, 100% ORIGINAL Intraday Technical & Multi-Segment Pivot Data report for {today_str} covering:
 1. Nifty 50 & Bank Nifty live levels and Previous-Day Standard Pivot Zones (S1, PP, R1).
 2. NSE 9:00-9:15 AM Pre-Open High Buying Demand stocks (if present in data; note "Buyers Only" where sell_qty is 0).
-3. Stocks in Focus with major orders announced after previous close ({cutoff_label}) (if present in data — strictly educational watchlist, NO buy/sell tips).
+3. Stocks in Focus with major orders announced during the off-market window ({cutoff_label}) (if present in data — strictly educational watchlist, NO buy/sell tips).
 4. Active Large Cap, Mid Cap & Small Cap NSE movers.
 
 STRICT RULES:
 - Zero buy/sell tips, zero trading verdict, zero guaranteed profit claims, zero markdown (** or ##).
 - Use natural Indian English grammar (write "a ₹472 crore order" or "a Rs 472 crore order" — NEVER "an Rs").
-- Clearly refer to after-hours order wins as announced "after previous close ({cutoff_label})".
+- Clearly refer to after-hours/weekend order wins using the exact window ({cutoff_label}).
 - Total English words: 580-750 words. Match every number 100% with the verified data below.
 
 VERIFIED LIVE NSE/BSE DATA ({topic_label}):
@@ -1221,7 +1241,7 @@ Return ONLY valid JSON:
     "faqs": [
       {{"q": "What are the key Nifty 50 and Bank Nifty pivot levels for {today_str}?", "a": "Direct 2-sentence factual answer."}},
       {{"q": "Which stocks saw high buying demand in today's NSE pre-open session?", "a": "Direct 2-sentence factual answer."}},
-      {{"q": "Which order-win stocks announced after previous close ({cutoff_label}) are in focus today?", "a": "Direct 2-sentence factual answer."}}
+      {{"q": "Which order-win stocks announced during ({cutoff_label}) are in focus today?", "a": "Direct 2-sentence factual answer."}}
     ]
   }}
 }}
@@ -1442,7 +1462,6 @@ def build_complete_article_html(verified_data, middle_data_html, chart_url, rela
     bot_hi = _render_bottom_analysis_panel_html("hi", False, f"{topic_label} से जुड़े मुख्य प्रश्न (FAQs)", hi_p["sections"], hi_p["faqs"])
 
     esc_title_attr = html.escape(post_title, quote=True)
-    # FIX: ચાર્ટનું સાચું હેડિંગ અને Alt ટેક્સ્ટ
     chart_block = f"""
         <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; margin: 18px 0 22px 0; text-align: center;">
           <h3 style="margin: 0 0 10px 0; font-size: 16.5px; color: #0f172a;">Active NSE Movers: Large, Mid &amp; Small Cap Visual Chart ({today_str})</h3>
@@ -1473,13 +1492,15 @@ def build_complete_article_html(verified_data, middle_data_html, chart_url, rela
         {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": faq_schema_list},
     ], ensure_ascii=False)
 
-    # FIX: ડબલ ઓથર બાયલાઈન કાઢીને ક્લીન ડેટા ટાઈમસ્ટેમ્પ રાખ્યો છે (ઓથર નામ પેજના ઉપરના .meta માં પહેલેથી આવે છે)
     full_html = f"""
     <article id="mm-post-{uid}" style="font-family: 'Noto Sans Gujarati', 'Noto Sans Devanagari', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; max-width: 800px; margin: 0 auto; color: #1e293b; line-height: 1.8; box-sizing: border-box;">
       <style>
         #mm-post-{uid} .mm-langbar {{ display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; background: #f8fafc; padding: 10px 12px; border-radius: 8px; border: 1px solid #e2e8f0; margin-bottom: 18px; }}
         #mm-post-{uid} .mm-lbtn {{ cursor: pointer; padding: 8px 20px; border-radius: 6px; font-size: 14px; font-weight: 700; background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; transition: 0.2s; }}
         #mm-post-{uid} .mm-lbtn.active, #mm-post-{uid} .mm-lbtn:hover {{ background: #0f172a; color: #ffffff; border-color: #0f172a; }}
+        #mm-post-{uid} .mm-orders-scroll::-webkit-scrollbar {{ width: 6px; }}
+        #mm-post-{uid} .mm-orders-scroll::-webkit-scrollbar-track {{ background: #f1f5f9; border-radius: 6px; }}
+        #mm-post-{uid} .mm-orders-scroll::-webkit-scrollbar-thumb {{ background: #94a3b8; border-radius: 6px; }}
       </style>
       <figure style="text-align:center; margin: 0 0 18px 0;">
         <img src="{hero_placeholder}" alt="{esc_title_attr}" title="{esc_title_attr}" width="1280" height="720" loading="eager" fetchpriority="high" style="width:100%; height:auto; border-radius:12px; box-shadow:0 4px 16px rgba(15,23,42,0.12);" />
@@ -1579,6 +1600,7 @@ def run_intraday_bot():
     today_str = ist_now.strftime("%d %b %Y")
     today_key_date = ist_now.strftime("%Y-%m-%d")
     is_manual_run = os.environ.get("GITHUB_EVENT_NAME", "") == "workflow_dispatch"
+    is_monday = ist_now.weekday() == 0
 
     overview_key = f"{today_key_date}|market_intraday_single_mega_report"
     if not is_manual_run and is_key_in_db(overview_key):
@@ -1588,7 +1610,9 @@ def run_intraday_bot():
         log.warning("🛑 Daily Gemini limit reached.")
         return
 
-    recent_posts = fetch_existing_posts(limit=50)
+    # સોમવારે શુક્રવાર 4 PM થી સોમવાર 9 AM સુધીની બધી પોસ્ટ કવર થાય તે માટે 250 પોસ્ટ લાવો
+    posts_fetch_limit = 250 if is_monday else 100
+    recent_posts = fetch_existing_posts(limit=posts_fetch_limit)
     if not is_manual_run and is_similar_to_recent_posts(f"Nifty 50 Bank Nifty Intraday Outlook {today_str}", "Nifty 50 Bank Nifty", recent_posts):
         log.info("⏭️ આજની Intraday પોસ્ટ વેબસાઈટ પર પહેલેથી હાજર છે.")
         return
@@ -1598,7 +1622,8 @@ def run_intraday_bot():
     index_pulse = get_index_morning_pulse(nse_sess, nse_headers)
     preopen_buying = get_nse_preopen_high_buying_stocks(nse_sess, nse_headers, max_count=8)
     categorized = get_categorized_intraday_stocks(nse_sess, nse_headers)
-    after_hours_orders, cutoff_label = get_after_hours_order_posts(recent_posts, max_count=6)
+    # max_count=None -> જેટલા હોય એ બધા ઓર્ડરની લિંક આવશે
+    after_hours_orders, cutoff_label = get_after_hours_order_posts(recent_posts, max_count=None)
     announcements = get_official_bse_announcements()
     upcoming_today = get_official_bse_results_calendar()
 
@@ -1609,6 +1634,7 @@ def run_intraday_bot():
         "indices": index_pulse,
         "nse_preopen_high_buying_900_to_915": preopen_buying,
         "after_previous_close_cutoff": cutoff_label,
+        "after_4pm_order_stocks_total_count": len(after_hours_orders),
         "after_4pm_order_stocks_to_watch": after_hours_orders,
         "large_cap_movers": [{"name": s["name"], "cmp": s["price"], "move": s["pChange"] + "%", "s1": s["levels"]["s1"], "pp": s["levels"]["pp"], "r1": s["levels"]["r1"]} for s in categorized["large_cap"][:5]],
         "mid_cap_movers": [{"name": s["name"], "cmp": s["price"], "move": s["pChange"] + "%", "s1": s["levels"]["s1"], "pp": s["levels"]["pp"], "r1": s["levels"]["r1"]} for s in categorized["mid_cap"][:5]],
@@ -1676,18 +1702,40 @@ def run_intraday_bot():
         </div>
         """
 
-    # 3. Stocks in Focus: Post Previous-Close Order Wins
+    # 3. Stocks in Focus: Post Previous-Close / Weekend Order Wins (All Orders + Scrollable Box if > 4)
     orders_block = ""
     if after_hours_orders:
+        total_orders = len(after_hours_orders)
         ord_li = "".join(
-            f"<li style='margin-bottom:8px;'><a href='{html.escape(o['url'], quote=True)}' style='color:#1d4ed8; font-weight:700; text-decoration:none;'>{html.escape(o['title'])}</a> <span style='font-size:12px; color:#64748b;'>({html.escape(o['published_time'])})</span></li>"
+            f"<li style='margin-bottom:9px; padding-bottom:8px; border-bottom:1px dashed #e2e8f0;'><a href='{html.escape(o['url'], quote=True)}' style='color:#1d4ed8; font-weight:700; text-decoration:none;'>{html.escape(o['title'])}</a> <span style='font-size:12px; color:#64748b; display:inline-block;'>({html.escape(o['published_time'])})</span></li>"
             for o in after_hours_orders
         )
+        orders_heading = (
+            f"Stocks in Focus: Weekend &amp; Pre-Market Order Wins ({html.escape(cutoff_label)})"
+            if is_monday
+            else f"Stocks in Focus: Order Wins Announced After Previous Close ({html.escape(cutoff_label)})"
+        )
+        count_badge = f"<span style='display:inline-block; background:#fff7ed; color:#c2410c; border:1px solid #fdba74; font-size:12px; font-weight:700; padding:2px 9px; border-radius:999px; margin-left:6px; vertical-align:middle;'>{total_orders} {'Order' if total_orders == 1 else 'Orders'}</span>"
+
+        if total_orders > 4:
+            list_container = f"""
+            <div style="font-size:12px; color:#64748b; font-weight:600; margin-bottom:6px;">
+              &#8597; Scroll inside the box below to view all {total_orders} orders:
+            </div>
+            <div class="mm-orders-scroll" style="max-height:290px; overflow-y:auto; -webkit-overflow-scrolling:touch; background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:12px 14px 4px 14px;">
+              <ul style="margin:0; padding-left:18px; font-size:14.5px; line-height:1.65;">{ord_li}</ul>
+            </div>
+            """
+        else:
+            list_container = f"""
+            <ul style="margin:0; padding-left:20px; font-size:14.5px; line-height:1.7;">{ord_li}</ul>
+            """
+
         orders_block = f"""
         <div style="background:#f8fafc; border:1px solid #cbd5e1; border-left:4px solid #ea580c; border-radius:10px; padding:15px 18px; margin-bottom:22px;">
-          <h2 style="margin:0 0 6px 0; font-size:18px; color:#0f172a;">Stocks in Focus: Order Wins Announced After Previous Close ({html.escape(cutoff_label)})</h2>
+          <h2 style="margin:0 0 6px 0; font-size:18px; color:#0f172a;">{orders_heading} {count_badge}</h2>
           <p style="margin:0 0 10px 0; font-size:13.5px; color:#475569;">Companies that disclosed new orders/contracts after market hours (track opening price action &amp; volume; educational study only):</p>
-          <ul style="margin:0; padding-left:20px; font-size:14.5px; line-height:1.7;">{ord_li}</ul>
+          {list_container}
         </div>
         """
 
