@@ -52,12 +52,12 @@ jobs:
         run: |
           python intraday_bot.py
 
-      - name: Save Posted History & Gemini Quota State
+      - name: Save Posted History, Quota & Draft Cache
         if: always()
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "MarketMunafa Bot"
-          git add intraday_seen.sqlite3 .gemini_quota_state.json || true
-          git diff --cached --quiet || git commit -m "Update intraday post history & quota state"
+          git add intraday_seen.sqlite3 .gemini_quota_state.json .intraday_draft_cache.json || true
+          git diff --cached --quiet || git commit -m "Update intraday post history, quota & draft cache"
           git pull --rebase || true
           git push || true
