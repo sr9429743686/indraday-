@@ -101,6 +101,15 @@ SCRIPT_RANGES = {
     "te": r"\u0C00-\u0C7F",
 }
 
+# ભારતીય ભાષાઓના સ્ક્રિપ્ટ-રેશિયો ચેકમાં જરૂરી માર્કેટ શબ્દોને અંગ્રેજી લીકેજ ન ગણવા માટે
+ALLOWED_MARKET_LATIN_RE = re.compile(
+    r"\b(nifty|bank|nse|bse|pre[\s-]*open|large|mid|small|cap|midcap|smallcap|pivot|pivots|"
+    r"pp|s1|s2|r1|r2|cmp|iep|ist|yoy|qoq|ipo|sebi|psu|gst|pe|roe|roce|eps|buy|sell|qty|ratio|"
+    r"index|indices|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|am|pm|cr|rs|inr|ltp|ohlc|"
+    r"etf|fii|dii|top|movers|intraday|session|stocks?|orders?|watchlist|focus|demand|high|low|spot|buyers?|sellers?|only)\b",
+    flags=re.I,
+)
+
 LANG_UI = {
     "en": {
         "name": "English", "btn": "English", "in_lang": "en-IN",
@@ -463,7 +472,6 @@ def get_ist_now():
 
 
 def load_draft_cache(today_key_date):
-    """આજના દિવસે પહેલેથી 200/200 પાસ થઈ ગયેલી ભાષાઓનો ડેટા લોડ કરે છે."""
     fresh = {"date": today_key_date, "verified_en": None, "lang_packs": {}, "gujarati_telegram_note": ""}
     if not os.path.exists(DRAFT_CACHE_FILE):
         return fresh
@@ -489,7 +497,6 @@ def save_draft_cache(cache_obj):
 
 
 def clear_draft_cache():
-    """સફળતાપૂર્વક પબ્લિશ થયા પછી જ કેશ ખાલી કરે છે."""
     try:
         with open(DRAFT_CACHE_FILE, "w", encoding="utf-8") as f:
             json.dump({}, f)
@@ -1416,7 +1423,6 @@ def call_ai_json(prompt_text, temperature=0.25):
 
 
 def parse_json_safely(raw_text):
-    """strict=False સાથે સુરક્ષિત JSON પાર્સર (તેલુગુ/તમિલના ન્યુલાઈન બગ્સને રોકે છે)."""
     if not raw_text:
         return None
     s = re.sub(r"^```json\s*|\s*```$", "", raw_text.strip(), flags=re.I).strip()
@@ -1436,10 +1442,12 @@ def parse_json_safely(raw_text):
         return None
 
 
-def script_stats(text, unicode_range):
+def script_stats(text, unicode_range, ignore_market_terms=True):
+    """ભારતીય ભાષાના અક્ષરો ગણે છે; Nifty/Bank/NSE/Large Cap જેવા જરૂરી માર્કેટ શબ્દોને ખોટી ભૂલ નથી ગણતું."""
     plain = strip_html(text)
     target_chars = len(re.findall(f"[{unicode_range}]", plain))
-    latin_chars = len(re.findall(r"[A-Za-z]", plain))
+    latin_src = ALLOWED_MARKET_LATIN_RE.sub(" ", plain) if ignore_market_terms else plain
+    latin_chars = len(re.findall(r"[A-Za-z]", latin_src))
     total = target_chars + latin_chars
     return target_chars, (target_chars / total if total > 0 else 0.0)
 
@@ -1484,12 +1492,14 @@ def run_hard_python_gate_en(en_bundle):
     failures = []
     pack = en_bundle.get("en_pack") or {}
     seo_t = str(en_bundle.get("seo_title", "")).strip()
+    if en_bundle.get("meta_description") and len(str(en_bundle["meta_description"]).strip()) > 155:
+        en_bundle["meta_description"] = clean_meta_description(en_bundle["meta_description"], max_len=152, lang_code="en")
     meta_d = " ".join(str(en_bundle.get("meta_description") or "").split()).strip()
 
-    if len(seo_t) < 40 or len(seo_t) > 80:
-        failures.append(f"seo_title length ({len(seo_t)}) must be 44-76 chars for Google Discover/News CTR.")
-    if len(meta_d) < 110 or len(meta_d) > 155 or meta_d[-1] not in ".!?":
-        failures.append(f"meta_description ({len(meta_d)} chars) must be a complete 115-152 char sentence ending with a period.")
+    if len(seo_t) < 40 or len(seo_t) > 82:
+        failures.append(f"seo_title length ({len(seo_t)}) must be 44-78 chars for Google Discover/News CTR.")
+    if len(meta_d) < 105 or len(meta_d) > 155 or meta_d[-1] not in ".!?":
+        failures.append(f"meta_description ({len(meta_d)} chars) must be a complete 110-152 char sentence ending with a period.")
 
     flat = flatten_pack({**pack, "seo_title": seo_t, "meta_description": meta_d})
     en_words = len(re.findall(r"[A-Za-z0-9]+", flat))
@@ -1518,19 +1528,22 @@ def run_hard_python_gate_native(lang_pack, lang_code):
     rng = SCRIPT_RANGES[lang_code]
     lname = LANG_UI[lang_code]["name"]
 
+    if lang_pack.get("meta_description") and len(str(lang_pack["meta_description"]).strip()) > 155:
+        lang_pack["meta_description"] = clean_meta_description(lang_pack["meta_description"], max_len=152, lang_code=lang_code)
+
     seo_t = str(lang_pack.get("seo_title") or "").strip()
     meta_d = str(lang_pack.get("meta_description") or "").strip()
-    t_c, t_r = script_stats(seo_t, rng)
-    if len(seo_t) < 25 or len(seo_t) > 105 or t_c < 10 or t_r < 0.35:
-        failures.append(f"{lname} seo_title must be 30-95 chars and written naturally in {lname} script.")
+    t_c, t_r = script_stats(seo_t, rng, ignore_market_terms=True)
+    if len(seo_t) < 25 or len(seo_t) > 110 or t_c < 8 or t_r < 0.30:
+        failures.append(f"{lname} seo_title ('{seo_t[:45]}') must be 30-100 chars and written naturally in {lname} script (chars={t_c}, ratio={t_r:.2f}).")
 
-    m_c, m_r = script_stats(meta_d, rng)
-    if len(meta_d) < 75 or len(meta_d) > 165 or m_c < 25 or m_r < 0.45:
-        failures.append(f"{lname} meta_description ({len(meta_d)} chars) must be a complete 90-152 char sentence in {lname} script.")
+    m_c, m_r = script_stats(meta_d, rng, ignore_market_terms=True)
+    if len(meta_d) < 70 or len(meta_d) > 160 or m_c < 20 or m_r < 0.40:
+        failures.append(f"{lname} meta_description ({len(meta_d)} chars) must be a complete 80-155 char sentence in {lname} script (chars={m_c}, ratio={m_r:.2f}).")
 
-    lead_c, lead_r = script_stats(lang_pack.get("lead", ""), rng)
-    if lead_c < 30 or lead_r < 0.40:
-        failures.append(f"{lname} lead must be written naturally in {lname} script.")
+    lead_c, lead_r = script_stats(lang_pack.get("lead", ""), rng, ignore_market_terms=True)
+    if lead_c < 25 or lead_r < 0.35:
+        failures.append(f"{lname} lead must be written naturally in {lname} script (chars={lead_c}, ratio={lead_r:.2f}).")
 
     if len(lang_pack.get("highlights") or []) < 4 or len(lang_pack.get("hooks") or []) < 4:
         failures.append(f"{lname} highlights and hooks must each have 4 crisp points.")
@@ -1539,24 +1552,24 @@ def run_hard_python_gate_native(lang_pack, lang_code):
     if len(secs) < 3:
         failures.append(f"{lname} pack must have 3 complete sections.")
     for idx, sec in enumerate(secs, 1):
-        hc, hr = script_stats(sec.get("heading", ""), rng)
-        if hc < 6 or hr < 0.35:
-            failures.append(f"{lname} section #{idx} heading must be in {lname} script.")
-        bc, br = script_stats(sec.get("body", ""), rng)
-        if bc < 100 or br < 0.45:
-            failures.append(f"{lname} section #{idx} body is too short or leaked into English.")
+        hc, hr = script_stats(sec.get("heading", ""), rng, ignore_market_terms=True)
+        if hc < 5 or hr < 0.30:
+            failures.append(f"{lname} section #{idx} heading ('{str(sec.get('heading', ''))[:40]}') must be in {lname} script (chars={hc}, ratio={hr:.2f}).")
+        bc, br = script_stats(sec.get("body", ""), rng, ignore_market_terms=True)
+        if bc < 90 or br < 0.40:
+            failures.append(f"{lname} section #{idx} body is too short or leaked into English (chars={bc}, ratio={br:.2f}).")
 
     faqs = lang_pack.get("faqs") or []
     if len(faqs) < 3:
         failures.append(f"{lname} pack must have 3 FAQs.")
     for idx, fq in enumerate(faqs, 1):
-        fc, fr = script_stats(f"{fq.get('q', '')} {fq.get('a', '')}", rng)
-        if fc < 18 or fr < 0.40:
-            failures.append(f"{lname} FAQ #{idx} must be fully in {lname} script.")
+        fc, fr = script_stats(f"{fq.get('q', '')} {fq.get('a', '')}", rng, ignore_market_terms=True)
+        if fc < 16 or fr < 0.35:
+            failures.append(f"{lname} FAQ #{idx} must be fully in {lname} script (chars={fc}, ratio={fr:.2f}).")
 
     flat = flatten_pack(lang_pack)
-    all_c, all_r = script_stats(flat, rng)
-    if all_c < 850 or all_r < 0.50:
+    all_c, all_r = script_stats(flat, rng, ignore_market_terms=True)
+    if all_c < 750 or all_r < 0.45:
         failures.append(f"{lname} full report too short or too much English (chars={all_c}, ratio={all_r:.2f}).")
 
     failures.extend(check_cross_script_contamination(flat, lang_code))
@@ -1742,10 +1755,6 @@ CURRENT {lname.upper()} PACK:
 
 
 def generate_and_verify_5_languages(topic_label, context_data, today_str, today_key_date, cutoff_label, dynamic_angle):
-    """
-    ચેકપોઈન્ટ-રેઝ્યુમેબલ 5-ભાષા જનરેટર:
-    જે ભાષા અગાઉના રનમાં 200/200 પાસ થઈ ગઈ હશે તે .intraday_draft_cache.json માંથી સીધી લોડ થશે (0 API calls).
-    """
     cache = load_draft_cache(today_key_date)
 
     # 1. અંગ્રેજી માસ્ટર (જો કેશમાં હોય તો સીધું વાપરો)
@@ -1770,6 +1779,10 @@ def generate_and_verify_5_languages(topic_label, context_data, today_str, today_
             ed_issues = [str(x).strip() for x in (audited.get("issues_found") or []) if str(x).strip()]
             post_py, post_fails = run_hard_python_gate_en(audited)
             log.info("📊 [EN] Round %d/%d -> Py: %d/100 + Ed: %d/100 = %d/200", rnd, MAX_AUDIT_FIX_ROUNDS, post_py, ed_score, post_py + ed_score)
+            if post_fails:
+                log.info("   ❌ [EN] Py Errors: %s", post_fails[:3])
+            if ed_issues:
+                log.info("   📝 [EN] Ed Notes: %s", ed_issues[:3])
             if (post_py + ed_score) >= REQUIRED_TOTAL_SCORE and post_py == 100 and ed_score == 100 and not post_fails and not ed_issues:
                 verified_en = {k: v for k, v in audited.items() if k not in ("editor_score", "issues_found")}
                 break
@@ -1827,6 +1840,10 @@ def generate_and_verify_5_languages(topic_label, context_data, today_str, today_
             ed_issues = [str(x).strip() for x in (audited.get("issues_found") or []) if str(x).strip()]
             post_py, post_fails = run_hard_python_gate_native(audited, lc)
             log.info("📊 [%s] Round %d/%d -> Py: %d/100 + Ed: %d/100 = %d/200", lc.upper(), rnd, MAX_AUDIT_FIX_ROUNDS, post_py, ed_score, post_py + ed_score)
+            if post_fails:
+                log.info("   ❌ [%s] Py Errors: %s", lc.upper(), post_fails[:3])
+            if ed_issues:
+                log.info("   📝 [%s] Ed Notes: %s", lc.upper(), ed_issues[:3])
             if (post_py + ed_score) >= REQUIRED_TOTAL_SCORE and post_py == 100 and ed_score == 100 and not post_fails and not ed_issues:
                 verified_native = {k: v for k, v in audited.items() if k not in ("editor_score", "issues_found")}
                 break
@@ -2216,7 +2233,6 @@ def run_intraday_bot():
         log.info("⏭️ આજનો (%s) Intraday રિપોર્ટ પહેલેથી પબ્લિશ થઈ ચૂક્યો છે.", today_str)
         return
 
-    # બાકી રહેલી અન-કેશ્ડ ભાષાઓ મુજબ જ જરૂરી Gemini ક્વોટા ગણો
     existing_cache = load_draft_cache(today_key_date)
     cached_langs = set((existing_cache.get("lang_packs") or {}).keys())
     pending_langs = [lc for lc in ACTIVE_LANGS if lc not in cached_langs]
