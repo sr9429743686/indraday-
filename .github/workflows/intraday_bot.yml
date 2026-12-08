@@ -9,9 +9,14 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: intraday-bot-run
+  cancel-in-progress: false
+
 jobs:
   run-intraday-bot:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Checkout Repository
@@ -33,6 +38,8 @@ jobs:
           WEB_REPO: "sr9429743686/marketmunafa-web"
           WEB_BRANCH: "main"
           WEB_GH_TOKEN: ${{ secrets.WEB_GH_TOKEN }}
+          PUBLISH_LANGS: "en,gu,hi,ta,te"
+          CLEAN_POST_URLS: "1"
           GEMINI_MODEL: "gemini-3.5-flash-lite"
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_API_KEY_1: ${{ secrets.GEMINI_API_KEY_1 }}
@@ -46,9 +53,11 @@ jobs:
           python intraday_bot.py
 
       - name: Save Posted History & Gemini Quota State
+        if: always()
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "MarketMunafa Bot"
           git add intraday_seen.sqlite3 .gemini_quota_state.json || true
-          git commit -m "Update intraday post history & quota state" || echo "No changes to commit"
+          git diff --cached --quiet || git commit -m "Update intraday post history & quota state"
+          git pull --rebase || true
           git push || true
