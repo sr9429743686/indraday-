@@ -1,2263 +1,1212 @@
-import os
-import time
-import re
-import json
+import base64
+import datetime
 import html
-import random
-import difflib
-import hashlib
-import logging
-import sqlite3
-import warnings
-import urllib.parse
-from collections import deque
-from datetime import datetime, timedelta, timezone
-
-warnings.filterwarnings("ignore")
-
+import json
+import os
+import re
+import time
+from urllib.parse import urljoin
+from xml.sax.saxutils import escape as xml_escape
 import requests
-import numpy as np
-from curl_cffi import requests as c_requests
-from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageEnhance
 
-try:
-    from google import genai as genai_new
-    from google.genai import types as genai_types
-except ImportError:
-    genai_new = None
-    genai_types = None
 
-try:
-    import google.generativeai as genai_legacy
-except ImportError:
-    genai_legacy = None
+IST_TZ = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+PRIMARY_INDEX_PATH = "posts/index.json"
+BACKUP_INDEX_PATH = "posts.json"
+ORDERS_DATA_PATH = "orders/data.json"
+AUTHOR_NAME = os.getenv("AUTHOR_NAME", "Sachin Patel").strip('"\' ')
+GA_MEASUREMENT_ID = os.getenv("GA_MEASUREMENT_ID", "G-N1L369CWM4").strip('"\' ')
+WHATSAPP_CHANNEL_URL = os.getenv(
+    "WHATSAPP_CHANNEL_URL",
+    "https://whatsapp.com/channel/0029VbDO2ieL2ATpYUYuPN2T",
+).strip('"\' ')
 
-try:
-    from openai import OpenAI
-except ImportError:
-    OpenAI = None
+LANG_ORDER = ("en", "gu", "hi", "ta", "te")
 
-from web_publisher import fetch_existing_posts, publish_multilingual_to_website
-
-# ==========================================
-# 1. CONFIGURATION & CREDENTIALS
-# ==========================================
-IST_TZ = timezone(timedelta(hours=5, minutes=30))
-
-BLOG_BASE_URL = (
-    os.environ.get("SITE_BASE_URL")
-    or os.environ.get("BLOG_BASE_URL")
-    or "https://marketmunafa.com"
-).strip('"\' ').rstrip("/")
-
-# સાચો લોગો પાથ (/logo.png — /assets/logo.png 404 બગ ફિક્સ)
-SITE_LOGO_URL = os.environ.get("SITE_LOGO_URL", f"{BLOG_BASE_URL}/logo.png").strip('"\' ')
-AUTHOR_NAME = os.environ.get("AUTHOR_NAME", "Sachin Patel").strip('"\' ')
-
-TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip('"\' ')
-TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip('"\' ')
-
-RAW_GEMINI = " ".join([
-    os.environ.get("GEMINI_API_KEY", ""),
-    os.environ.get("GEMINI_API_KEYS", ""),
-    os.environ.get("GEMINI_API_KEY_1", ""),
-    os.environ.get("GEMINI_API_KEY_2", ""),
-])
-GEMINI_API_KEYS = list(dict.fromkeys([
-    k.strip('"\' ') for k in re.split(r"[,\s;]+", RAW_GEMINI) if len(k.strip('"\' ')) > 10
-]))
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip('"\' ')
-
-GEMINI_MAX_PER_MINUTE = int(os.environ.get("GEMINI_MAX_PER_MINUTE", "14"))
-GEMINI_MAX_PER_DAY = int(os.environ.get("GEMINI_MAX_PER_DAY", "499"))
-GEMINI_STATE_FILE = ".gemini_quota_state.json"
-GEMINI_MAX_TPM = 240000
-
-OPENROUTER_KEYS = [
-    k.strip('"\' ') for k in re.split(r"[,\s;]+", os.environ.get("OPENROUTER_API_KEY", "")) if len(k.strip('"\' ')) > 10
-]
-
-THUMBNAIL_DIR = "thumbnails"
-os.makedirs(THUMBNAIL_DIR, exist_ok=True)
-AUTHOR_IMAGE_CANDIDATES = ["1001185905_2.png", "author.png", "1001185905.png", "author.jpg", "author.jpeg"]
-
-REQUIRED_TOTAL_SCORE = 200
-MAX_AUDIT_FIX_ROUNDS = 4
-MIN_ENGLISH_WORDS = 480
-DB_PATH = os.environ.get("INTRADAY_DB_PATH", "intraday_seen.sqlite3")
-POST_TO_WEBSITE = os.environ.get("POST_TO_WEBSITE", "true").lower() == "true"
-SEND_TO_TELEGRAM = os.environ.get("SEND_TO_TELEGRAM", "true").lower() == "true"
-
-ALL_SUPPORTED_LANGS = ("en", "gu", "hi", "ta", "te")
-_env_langs = [x.strip().lower() for x in os.environ.get("PUBLISH_LANGS", "en,gu,hi,ta,te").split(",") if x.strip()]
-ACTIVE_LANGS = tuple(lc for lc in ALL_SUPPORTED_LANGS if lc in _env_langs) or ALL_SUPPORTED_LANGS
-if "en" not in ACTIVE_LANGS:
-    ACTIVE_LANGS = ("en",) + ACTIVE_LANGS
-
-SCRIPT_RANGES = {
-    "gu": r"\u0A80-\u0AFF",
-    "hi": r"\u0900-\u097F",
-    "ta": r"\u0B80-\u0BFF",
-    "te": r"\u0C00-\u0C7F",
-}
-
-LANG_UI = {
+LANG_META = {
     "en": {
-        "name": "English", "btn": "English", "in_lang": "en-IN",
+        "html_lang": "en-IN",
+        "og_locale": "en_IN",
+        "swg_lang": "en-GB",
+        "news_lang": "en",
+        "hreflang": "en-IN",
+        "font_href": "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;display=swap",
         "font_css": "'Inter', 'Segoe UI', Roboto, Arial, sans-serif",
-        "snapshot_lbl": "Market Data Snapshot", "source_lbl": "Source: NSE & BSE Official Data",
-        "summary_lbl": "Executive Summary", "highlights_lbl": "Key Intraday Technical Highlights",
-        "glance_lbl": "Session Setup at a Glance", "faq_lbl": "Frequently Asked Questions",
-        "chart_lbl": "Active NSE Movers: Large, Mid & Small Cap Visual Chart",
-        "idx_title": "Nifty 50 & Bank Nifty Standard Pivot Levels",
-        "po_title": "NSE Pre-Open High Buying Demand (9:00 AM – 9:15 AM IST)",
-        "po_desc": "Stocks witnessing higher Buy Quantity compared to Sell Quantity during today's official NSE pre-open session:",
-        "ord_mon": "Stocks in Focus: Weekend & Pre-Market Order Wins",
-        "ord_day": "Stocks in Focus: Order Wins Announced After Previous Close",
-        "ord_desc": "Companies that disclosed new orders/contracts after market hours (track opening price action & volume; educational study only):",
-        "scroll_hint": "Scroll inside the box below to view all {n} orders:",
-        "lc_title": "1. Large Cap Active Movers (Top 5)", "lc_desc": "Active NIFTY 50 stocks with Standard Pivot levels:",
-        "mc_title": "2. Mid Cap Active Movers (Top 5)", "mc_desc": "Active NIFTY Midcap 100 counters:",
-        "sc_title": "3. Small Cap Active Movers (Top 5)", "sc_desc": "Active NIFTY Smallcap 100 stocks:",
-        "cal_title": "Official BSE Results Calendar",
-        "cal_count": "A total of <strong>{n} BSE-listed companies</strong> are scheduled today:",
-        "cal_empty": "Check today's official corporate earnings schedule directly on the BSE portal.",
-        "cal_link": "View Official BSE Forthcoming Results Schedule",
-        "also_read": "Also Read on Market Munafa",
-        "tracker_link": "Live Corporate Order Wins Tracker (1M, 3M, 6M, 1Y & Debt-Free)",
-        "research_link": "Free Stock Research Tool & Live Fundamental Data",
-        "calc_link": "Free Pivot Point, Stock Average, Fundamental Scorecard & SIP Calculators",
-        "disclaimer_lbl": "Disclaimer",
-        "disclaimer_txt": "This intraday technical data report on Market Munafa is prepared using publicly available NSE/BSE market data and official exchange filings strictly for educational and informational purposes. It is not SEBI-registered investment advice; please consult a SEBI-registered advisor before trading.",
-        "th_idx": ("Index", "Spot", "Change", "S1", "Pivot (PP)", "R1"),
-        "th_po": ("Symbol", "IEP / Price", "% Move", "Buy Qty", "Sell Qty", "Buy/Sell"),
-        "th_stk": ("Stock", "CMP", "% Move", "S1", "Pivot (PP)", "R1"),
-        "q_prefix": "Q:",
+        "pub_label": "Published",
+        "by_label": "By",
+        "wa_cta": "Join Market Munafa WhatsApp Channel for Live NSE/BSE Order Alerts",
+        "wa_btn": "Join WhatsApp",
     },
     "gu": {
-        "name": "Gujarati", "btn": "ગુજરાતી", "in_lang": "gu-IN",
+        "html_lang": "gu-IN",
+        "og_locale": "gu_IN",
+        "swg_lang": "gu",
+        "news_lang": "gu",
+        "hreflang": "gu-IN",
+        "font_href": "https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800&amp;family=Noto+Sans+Gujarati:wght@400;600;700;800&amp;display=swap",
         "font_css": "'Noto Sans Gujarati', 'Inter', 'Segoe UI', Roboto, Arial, sans-serif",
-        "snapshot_lbl": "માર્કેટ ડેટા સમય", "source_lbl": "સ્ત્રોત: NSE અને BSE સત્તાવાર ડેટા",
-        "summary_lbl": "મુખ્ય સારાંશ", "highlights_lbl": "આજના ઇન્ટ્રાડે સેટઅપની મુખ્ય બાબતો",
-        "glance_lbl": "એક નજરમાં આજનું બજાર", "faq_lbl": "વારંવાર પૂછાતા પ્રશ્નો (FAQs)",
-        "chart_lbl": "સક્રિય NSE શેર્સ: Large, Mid અને Small Cap ચાર્ટ",
-        "idx_title": "Nifty 50 અને Bank Nifty સ્ટાન્ડર્ડ પિવોટ લેવલ્સ",
-        "po_title": "NSE પ્રી-ઓપન હાઈ બાયિંગ ડિમાન્ડ (સવારે 9:00 – 9:15 IST)",
-        "po_desc": "આજના સત્તાવાર NSE પ્રી-ઓપન સેશનમાં વેચવાલી કરતાં વધુ ખરીદી (Buy Qty > Sell Qty) ધરાવતા શેર્સ:",
-        "ord_mon": "ફોકસમાં રહેનારા શેર્સ: વીકેન્ડ અને પ્રી-માર્કેટ ઓર્ડર",
-        "ord_day": "ફોકસમાં રહેનારા શેર્સ: બજાર બંધ થયા પછી જાહેર થયેલા ઓર્ડર",
-        "ord_desc": "બજારના કલાકો પછી નવા ઓર્ડર/કોન્ટ્રાક્ટ જાહેર કરનાર કંપનીઓ (માત્ર શૈક્ષણિક અભ્યાસ માટે):",
-        "scroll_hint": "બધા {n} ઓર્ડર જોવા માટે નીચેના બોક્સમાં સ્ક્રોલ કરો:",
-        "lc_title": "1. Large Cap સક્રિય શેર્સ (Top 5)", "lc_desc": "સ્ટાન્ડર્ડ પિવોટ લેવલ સાથે NIFTY 50 ના મુખ્ય શેર્સ:",
-        "mc_title": "2. Mid Cap સક્રિય શેર્સ (Top 5)", "mc_desc": "NIFTY Midcap 100 ના સક્રિય શેર્સ:",
-        "sc_title": "3. Small Cap સક્રિય શેર્સ (Top 5)", "sc_desc": "NIFTY Smallcap 100 ના સક્રિય શેર્સ:",
-        "cal_title": "સત્તાવાર BSE પરિણામોનું કેલેન્ડર",
-        "cal_count": "આજે કુલ <strong>{n} BSE-લિસ્ટેડ કંપનીઓના</strong> પરિણામો નિર્ધારિત છે:",
-        "cal_empty": "આજના કંપની પરિણામોનું સત્તાવાર સમયપત્રક સીધું BSE પોર્ટલ પર જુઓ.",
-        "cal_link": "સત્તાવાર BSE પરિણામ સમયપત્રક જુઓ",
-        "also_read": "Market Munafa પર વધુ વાંચો",
-        "tracker_link": "લાઈવ કોર્પોરેટ ઓર્ડર ટ્રેકર (1M, 3M, 6M, 1Y અને દેવામુક્ત કંપનીઓ)",
-        "research_link": "ફ્રી સ્ટોક રિસર્ચ ટૂલ અને લાઈવ ફંડામેન્ટલ ડેટા",
-        "calc_link": "ફ્રી પિવોટ પોઈન્ટ, સ્ટોક એવરેજ, સ્કોરકાર્ડ અને SIP કેલ્ક્યુલેટર",
-        "disclaimer_lbl": "ડિસ્ક્લેમર",
-        "disclaimer_txt": "Market Munafa પરનો આ ઇન્ટ્રાડે ટેકનિકલ ડેટા રિપોર્ટ માત્ર શૈક્ષણિક અને માહિતીના હેતુ માટે સત્તાવાર NSE/BSE ડેટા પર આધારિત છે. આ કોઈ SEBI-રજિસ્ટર્ડ રોકાણ કે ટ્રેડિંગ સલાહ નથી.",
-        "th_idx": ("ઈન્ડેક્સ", "સ્પોટ", "ફેરફાર", "S1", "Pivot (PP)", "R1"),
-        "th_po": ("સિમ્બોલ", "ભાવ (IEP)", "% ફેરફાર", "ખરીદી (Buy)", "વેચાણ (Sell)", "Buy/Sell"),
-        "th_stk": ("શેર", "ભાવ (CMP)", "% ફેરફાર", "S1", "Pivot (PP)", "R1"),
-        "q_prefix": "પ્ર:",
+        "pub_label": "પ્રકાશિત",
+        "by_label": "લેખક",
+        "wa_cta": "લાઈવ NSE/BSE ઓર્ડર અને રિઝલ્ટ અલર્ટ્સ માટે Market Munafa WhatsApp ચેનલ જોડાઓ",
+        "wa_btn": "WhatsApp જોડાઓ",
     },
     "hi": {
-        "name": "Hindi", "btn": "हिन्दी", "in_lang": "hi-IN",
+        "html_lang": "hi-IN",
+        "og_locale": "hi_IN",
+        "swg_lang": "hi",
+        "news_lang": "hi",
+        "hreflang": "hi-IN",
+        "font_href": "https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800&amp;family=Noto+Sans+Devanagari:wght@400;600;700;800&amp;display=swap",
         "font_css": "'Noto Sans Devanagari', 'Inter', 'Segoe UI', Roboto, Arial, sans-serif",
-        "snapshot_lbl": "मार्केट डेटा समय", "source_lbl": "स्रोत: NSE और BSE आधिकारिक डेटा",
-        "summary_lbl": "मुख्य सारांश", "highlights_lbl": "आज के इंट्राडे सेटअप की प्रमुख बातें",
-        "glance_lbl": "एक नज़र में आज का बाज़ार", "faq_lbl": "अक्सर पूछे जाने वाले सवाल (FAQs)",
-        "chart_lbl": "सक्रिय NSE शेयर: Large, Mid और Small Cap चार्ट",
-        "idx_title": "Nifty 50 और Bank Nifty स्टैंडर्ड पिवट लेवल्स",
-        "po_title": "NSE प्री-ओपन हाई बाइंग डिमांड (सुबह 9:00 – 9:15 IST)",
-        "po_desc": "आज के आधिकारिक NSE प्री-ओपन सत्र में बिकवाली की तुलना में अधिक खरीदारी (Buy Qty > Sell Qty) वाले शेयर:",
-        "ord_mon": "फोकस में रहने वाले शेयर: वीकेंड और प्री-मार्केट ऑर्डर",
-        "ord_day": "फोकस में रहने वाले शेयर: बाज़ार बंद होने के बाद मिले ऑर्डर",
-        "ord_desc": "बाज़ार समय के बाद नए ऑर्डर/कॉन्ट्रैक्ट घोषित करने वाली कंपनियां (केवल शैक्षणिक अध्ययन के लिए):",
-        "scroll_hint": "सभी {n} ऑर्डर देखने के लिए नीचे बॉक्स में स्क्रॉल करें:",
-        "lc_title": "1. Large Cap सक्रिय शेयर (Top 5)", "lc_desc": "स्टैंडर्ड पिवट लेवल्स के साथ NIFTY 50 के प्रमुख शेयर:",
-        "mc_title": "2. Mid Cap सक्रिय शेयर (Top 5)", "mc_desc": "NIFTY Midcap 100 के सक्रिय शेयर:",
-        "sc_title": "3. Small Cap सक्रिय शेयर (Top 5)", "sc_desc": "NIFTY Smallcap 100 के सक्रिय शेयर:",
-        "cal_title": "आधिकारिक BSE नतीजों का कैलेंडर",
-        "cal_count": "आज कुल <strong>{n} BSE-लिस्टेड कंपनियों</strong> के नतीजे तय हैं:",
-        "cal_empty": "आज के कॉर्पोरेट नतीजों का आधिकारिक शेड्यूल सीधे BSE पोर्टल पर देखें।",
-        "cal_link": "आधिकारिक BSE नतीजों का शेड्यूल देखें",
-        "also_read": "Market Munafa पर यह भी पढ़ें",
-        "tracker_link": "लाइव कॉर्पोरेट ऑर्डर ट्रैकर (1M, 3M, 6M, 1Y और कर्ज-मुक्त कंपनियां)",
-        "research_link": "फ्री स्टॉक रिसर्च टूल और लाइव फंडामेंटल डेटा",
-        "calc_link": "फ्री पिवट पॉइंट, स्टॉक एवरेज, स्कोरकार्ड और SIP कैलकुलेटर",
-        "disclaimer_lbl": "डिस्क्लेमर",
-        "disclaimer_txt": "Market Munafa पर यह इंट्राडे टेक्निकल डेटा रिपोर्ट केवल शैक्षणिक और जानकारी के उद्देश्य से आधिकारिक NSE/BSE डेटा पर आधारित है। यह कोई SEBI-रजिस्टर्ड निवेश या ट्रेडिंग सलाह नहीं है।",
-        "th_idx": ("इंडेक्स", "स्पॉट", "बदलाव", "S1", "Pivot (PP)", "R1"),
-        "th_po": ("सिंबल", "भाव (IEP)", "% बदलाव", "खरीद (Buy)", "बिक्री (Sell)", "Buy/Sell"),
-        "th_stk": ("शेयर", "भाव (CMP)", "% बदलाव", "S1", "Pivot (PP)", "R1"),
-        "q_prefix": "प्र:",
+        "pub_label": "प्रकाशित",
+        "by_label": "लेखक",
+        "wa_cta": "लाइव NSE/BSE ऑर्डर और रिजल्ट अलर्ट के लिए Market Munafa WhatsApp चैनल से जुड़ें",
+        "wa_btn": "WhatsApp जुड़ें",
     },
     "ta": {
-        "name": "Tamil", "btn": "தமிழ்", "in_lang": "ta-IN",
+        "html_lang": "ta-IN",
+        "og_locale": "ta_IN",
+        "swg_lang": "ta",
+        "news_lang": "ta",
+        "hreflang": "ta-IN",
+        "font_href": "https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800&amp;family=Noto+Sans+Tamil:wght@400;600;700;800&amp;display=swap",
         "font_css": "'Noto Sans Tamil', 'Inter', 'Segoe UI', Roboto, Arial, sans-serif",
-        "snapshot_lbl": "சந்தை தரவு நேரம்", "source_lbl": "ஆதாரம்: NSE & BSE அதிகாரப்பூர்வ தரவு",
-        "summary_lbl": "முக்கிய சுருக்கம்", "highlights_lbl": "இன்றைய இன்ட்ராடே முக்கிய அம்சங்கள்",
-        "glance_lbl": "இன்றைய சந்தை ஒரு பார்வையில்", "faq_lbl": "அடிக்கடி கேட்கப்படும் கேள்விகள் (FAQs)",
-        "chart_lbl": "செயலில் உள்ள NSE பங்குகள்: Large, Mid & Small Cap விளக்கப்படம்",
-        "idx_title": "Nifty 50 & Bank Nifty முக்கிய பிவோட் நிலைகள்",
-        "po_title": "NSE ப்ரீ-ஓபன் அதிக வாங்கும் தேவை (காலை 9:00 – 9:15 IST)",
-        "po_desc": "இன்றைய அதிகாரப்பூர்வ NSE ப்ரீ-ஓபன் அமர்வில் விற்பனையை விட அதிக வாங்கும் ஆர்டர்கள் பதிவான பங்குகள்:",
-        "ord_mon": "கவனத்தில் உள்ள பங்குகள்: வார இறுதி & ப்ரீ-மார்க்கெட் ஆர்டர்கள்",
-        "ord_day": "கவனத்தில் உள்ள பங்குகள்: சந்தை முடிந்த பிறகு அறிவிக்கப்பட்ட ஆர்டர்கள்",
-        "ord_desc": "சந்தை நேரத்திற்குப் பிறகு புதிய ஆர்டர்களை அறிவித்த நிறுவனங்கள் (கல்வி ஆய்வுக்காக மட்டுமே):",
-        "scroll_hint": "அனைத்து {n} ஆர்டர்களையும் பார்க்க கீழே ஸ்க்ரோல் செய்யவும்:",
-        "lc_title": "1. Large Cap முக்கிய பங்குகள் (Top 5)", "lc_desc": "பிவோட் நிலைகளுடன் கூடிய NIFTY 50 பங்குகள்:",
-        "mc_title": "2. Mid Cap முக்கிய பங்குகள் (Top 5)", "mc_desc": "NIFTY Midcap 100 பங்குகள்:",
-        "sc_title": "3. Small Cap முக்கிய பங்குகள் (Top 5)", "sc_desc": "NIFTY Smallcap 100 பங்குகள்:",
-        "cal_title": "அதிகாரப்பூர்வ BSE நிதி முடிவுகள் பட்டியல்",
-        "cal_count": "இன்று மொத்தம் <strong>{n} BSE நிறுவனங்களின்</strong> நிதி முடிவுகள் அறிவிக்கப்பட உள்ளன:",
-        "cal_empty": "இன்றைய நிறுவன நிதி முடிவுகள் அட்டவணையை BSE தளத்தில் நேரடியாகப் பார்க்கலாம்.",
-        "cal_link": "அதிகாரப்பூர்வ BSE முடிவுகள் அட்டவணையைப் பார்க்க",
-        "also_read": "Market Munafa-வில் மேலும் படிக்க",
-        "tracker_link": "நேரடி கார்ப்பரேட் ஆர்டர் டிராக்கர் (1M, 3M, 6M, 1Y & கடன் இல்லாத பங்குகள்)",
-        "research_link": "இலவச பங்கு ஆராய்ச்சி கருவி & அடிப்படைத் தரவு",
-        "calc_link": "இலவச பிவோட் பாயிண்ட், பங்கு சராசரி & SIP கால்குலேட்டர்கள்",
-        "disclaimer_lbl": "பொறுப்புத் துறப்பு",
-        "disclaimer_txt": "Market Munafa-வின் இந்த இன்ட்ராடே தரவு அறிக்கை அதிகாரப்பூர்வ NSE/BSE தரவுகளின் அடிப்படையில் கல்வி மற்றும் தகவல் நோக்கத்திற்காக மட்டுமே. இது SEBI பதிவு செய்யப்பட்ட முதலீட்டு ஆலோசனை அல்ல.",
-        "th_idx": ("குறியீடு", "நிலை", "மாற்றம்", "S1", "Pivot (PP)", "R1"),
-        "th_po": ("பங்கு", "விலை (IEP)", "% மாற்றம்", "வாங்கல் (Buy)", "விற்பனை (Sell)", "Buy/Sell"),
-        "th_stk": ("பங்கு", "விலை (CMP)", "% மாற்றம்", "S1", "Pivot (PP)", "R1"),
-        "q_prefix": "கே:",
+        "pub_label": "வெளியிடப்பட்டது",
+        "by_label": "எழுதியவர்",
+        "wa_cta": "நேரடி NSE/BSE ஆர்டர் மற்றும் காலாண்டு முடிவுகளுக்கு Market Munafa WhatsApp சேனலில் இணையுங்கள்",
+        "wa_btn": "WhatsApp சேருங்கள்",
     },
     "te": {
-        "name": "Telugu", "btn": "తెలుగు", "in_lang": "te-IN",
+        "html_lang": "te-IN",
+        "og_locale": "te_IN",
+        "swg_lang": "te",
+        "news_lang": "te",
+        "hreflang": "te-IN",
+        "font_href": "https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800&amp;family=Noto+Sans+Telugu:wght@400;600;700;800&amp;display=swap",
         "font_css": "'Noto Sans Telugu', 'Inter', 'Segoe UI', Roboto, Arial, sans-serif",
-        "snapshot_lbl": "మార్కెట్ డేటా సమయం", "source_lbl": "మూలం: NSE & BSE అధికారిక డేటా",
-        "summary_lbl": "ముఖ్య సారాంశం", "highlights_lbl": "నేటి ఇంట్రాడే సెటప్ ముఖ్యాంశాలు",
-        "glance_lbl": "ఒక్క చూపులో నేటి మార్కెట్", "faq_lbl": "తరచుగా అడిగే ప్రశ్నలు (FAQs)",
-        "chart_lbl": "యాక్టివ్ NSE షేర్లు: Large, Mid & Small Cap చార్ట్",
-        "idx_title": "Nifty 50 & Bank Nifty స్టాండర్డ్ పివోట్ స్థాయిలు",
-        "po_title": "NSE ప్రీ-ఓపెన్ అధిక కొనుగోలు డిమాండ్ (ఉదయం 9:00 – 9:15 IST)",
-        "po_desc": "నేటి అధికారిక NSE ప్రీ-ఓపెన్ సెషన్‌లో అమ్మకాల కంటే ఎక్కువ కొనుగోలు ఆర్డర్లు నమోదైన షేర్లు:",
-        "ord_mon": "ఫోకస్‌లో ఉన్న షేర్లు: వీకెండ్ & ప్రీ-మార్కెట్ ఆర్డర్లు",
-        "ord_day": "ఫోకస్‌లో ఉన్న షేర్లు: మార్కెట్ ముగిసిన తర్వాత వచ్చిన ఆర్డర్లు",
-        "ord_desc": "మార్కెట్ వేళల తర్వాత కొత్త ఆర్డర్లు ప్రకటించిన కంపెనీలు (కేవలం విద్యాపరమైన పరిశీలన కోసం మాత్రమే):",
-        "scroll_hint": "మొత్తం {n} ఆర్డర్లను చూడటానికి క్రింది బాక్స్‌లో స్క్రోల్ చేయండి:",
-        "lc_title": "1. Large Cap యాక్టివ్ షేర్లు (Top 5)", "lc_desc": "పివోట్ స్థాయిలతో NIFTY 50 ప్రధాన షేర్లు:",
-        "mc_title": "2. Mid Cap యాక్టివ్ షేర్లు (Top 5)", "mc_desc": "NIFTY Midcap 100 యాక్టివ్ షేర్లు:",
-        "sc_title": "3. Small Cap యాక్టివ్ షేర్లు (Top 5)", "sc_desc": "NIFTY Smallcap 100 యాక్టివ్ షేర్లు:",
-        "cal_title": "అధికారిక BSE ఫలితాల క్యాలెండర్",
-        "cal_count": "నేడు మొత్తం <strong>{n} BSE-లిస్టెడ్ కంపెనీల</strong> ఫలితాలు వెలువడనున్నాయి:",
-        "cal_empty": "నేటి కార్పొరేట్ ఫలితాల షెడ్యూల్‌ను నేరుగా BSE పోర్టల్‌లో చూడండి.",
-        "cal_link": "అధికారిక BSE ఫలితాల షెడ్యూల్ చూడండి",
-        "also_read": "Market Munafa లో మరిన్ని వార్తలు",
-        "tracker_link": "లైవ్ కార్పొరేట్ ఆర్డర్ ట్రాకర్ (1M, 3M, 6M, 1Y & రుణ రహిత కంపెనీలు)",
-        "research_link": "ఉచిత స్టాక్ రీసెర్చ్ టూల్ & లైవ్ ఫండమెంటల్ డేటా",
-        "calc_link": "ఉచిత పివోట్ పాయింట్, స్టాక్ యావరేజ్ & SIP కాలిక్యులేటర్లు",
-        "disclaimer_lbl": "గమనిక (Disclaimer)",
-        "disclaimer_txt": "Market Munafa లోని ఈ ఇంట్రాడే టెక్నికల్ డేటా నివేదిక అధికారిక NSE/BSE డేటా ఆధారంగా కేవలం సమాచారం మరియు అవగాహన కోసం మాత్రమే. ఇది SEBI-నమోదిత పెట్టుబడి సలహా కాదు.",
-        "th_idx": ("ఇండెక్స్", "స్పాట్", "మార్పు", "S1", "Pivot (PP)", "R1"),
-        "th_po": ("సింబల్", "ధర (IEP)", "% మార్పు", "కొనుగోలు (Buy)", "అమ్మకం (Sell)", "Buy/Sell"),
-        "th_stk": ("షేర్", "ధర (CMP)", "% మార్పు", "S1", "Pivot (PP)", "R1"),
-        "q_prefix": "ప్ర:",
+        "pub_label": "ప్రచురించబడింది",
+        "by_label": "రచయిత",
+        "wa_cta": "లైవ్ NSE/BSE ఆర్డర్ మరియు ఫలితాల అలర్ట్‌ల కోసం Market Munafa WhatsApp ఛానెల్‌లో చేరండి",
+        "wa_btn": "WhatsApp చేరండి",
     },
 }
 
-APPROVED_LABELS = [
-    "STOCKS RESULT", "MARKET NEWS", "IPO", "INTRADAY",
-    "TOP 10 STOCKS", "DEBT FREE 10 STOCKS", "GOLD", "SILVER",
-]
 
-BSE_FORTH_RESULTS_URL = "https://www.bseindia.com/corporates/forth_results"
-BSE_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
-    "Accept": "application/json, application/xml, text/xml, text/html, */*",
-    "Accept-Language": "en-IN,en;q=0.9",
-    "Referer": "https://www.bseindia.com/",
-    "Origin": "https://www.bseindia.com",
-}
-
-BANNED_AI_AND_POLICY_PHRASES = [
-    "delve into", "tapestry", "in conclusion", "in summary", "game-changer", "testament to",
-    "ever-evolving", "rollercoaster", "pivotal moment", "underscores the importance",
-    "double-edged sword", "landscape of", "in today's fast-paced", "it is worth noting",
-    "it is crucial to note", "paving the way", "all eyes are on", "only time will tell",
-    "market participants tracking the counter", "remains to be seen",
-    "guaranteed profit", "guaranteed return", "sure shot", "jackpot call",
-    "buy now", "strong buy call", "sell now", "target price", "price target",
-    "100% profit", "risk-free profit", "multibagger guaranteed",
-    "विकास ऑर्डर", "बाजार आदेश", "यह ध्यान देने योग्य है", "निष्कर्ष के तौर पर",
-    "इस काउंटर पर नजर रखने वाले", "तार्किक चुनौती",
-    "અંતમાં કહીએ તો", "એ નોંધવું મહત્વપૂર્ણ છે", "ગેરંટીડ નફો",
-    "આ કાઉન્ટર પર નજર રાખતા", "બૌર્સીસ", "formal ઘોષણા",
-    "முடிவாக கூறினால்", "குறிப்பிடத்தக்கது என்னவென்றால்",
-    "ముగింపులో", "గమనించదగిన విషయం ఏమిటంటే",
-]
-
-AUTO_REPLACE_CLICHES = [
-    (r"\btestament to\b", "reflection of"),
-    (r"\bpaving the way for\b", "opening room for"),
-    (r"\bgame-changer\b", "key catalyst"),
-    (r"\bdelve into\b", "look at"),
-    (r"\bit is worth noting that\b", "Notably,"),
-    (r"\bit is crucial to note that\b", "Importantly,"),
-    (r"\bin conclusion,?\s*", ""),
-    (r"\bin summary,?\s*", ""),
-    (r"\ball eyes are on\b", "traders are watching"),
-    (r"\bonly time will tell\b", "opening-hour price action will decide"),
-    (r"\blandscape of\b", "setup of"),
-]
-
-ARABIC_URDU_RE = re.compile(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]")
-UNSUPPORTED_SCRIPT_RE = re.compile(r"[\u0980-\u0A7F\u0B00-\u0B7F\u0C80-\u0D7F\u0400-\u04FF\u4E00-\u9FFF]")
-
-INDIC_DIGIT_TRANS = str.maketrans({
-    chr(base + d): str(d)
-    for base in [0x0966, 0x0AE6, 0x0BE6, 0x0C66]
-    for d in range(10)
-})
-
-THUMB_THEMES = [
-    {"bg1": (9, 20, 44), "bg2": (22, 54, 102), "accent": (250, 204, 21), "accent_txt": (15, 23, 42), "badge": (15, 118, 110), "glow": (56, 189, 248), "chart": (34, 197, 94)},
-    {"bg1": (7, 32, 32), "bg2": (16, 82, 78), "accent": (253, 224, 71), "accent_txt": (15, 23, 42), "badge": (234, 88, 12), "glow": (45, 212, 191), "chart": (74, 222, 128)},
-    {"bg1": (24, 14, 46), "bg2": (64, 26, 114), "accent": (251, 191, 36), "accent_txt": (15, 23, 42), "badge": (225, 29, 72), "glow": (192, 132, 252), "chart": (56, 189, 248)},
-    {"bg1": (18, 24, 36), "bg2": (44, 56, 82), "accent": (56, 189, 248), "accent_txt": (15, 23, 42), "badge": (22, 163, 74), "glow": (250, 204, 21), "chart": (52, 211, 153)},
-]
-
-logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
-log = logging.getLogger("intraday_bot")
-
-
-# ==========================================
-# 2. RATE LIMITER & KEY ROTATOR
-# ==========================================
-class GeminiRateLimiter:
-    def __init__(self, max_per_minute=14, max_per_day=499, state_file=".gemini_quota_state.json"):
-        self.max_per_minute = max_per_minute
-        self.max_per_day = max_per_day
-        self.state_file = state_file
-        self.minute_timestamps = deque()
-        self.state = self._load_state()
-
-    def _today_str(self):
-        return datetime.now(IST_TZ).strftime("%Y-%m-%d")
-
-    def _load_state(self):
-        today = self._today_str()
-        if os.path.exists(self.state_file):
-            try:
-                with open(self.state_file, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                if data.get("date") == today:
-                    return {"date": today, "count": int(data.get("count", 0))}
-            except Exception:
-                pass
-        return {"date": today, "count": 0}
-
-    def _save_state(self):
-        try:
-            with open(self.state_file, "w", encoding="utf-8") as f:
-                json.dump(self.state, f)
-        except Exception:
-            pass
-
-    def remaining_today(self):
-        if self.state.get("date") != self._today_str():
-            self.state = {"date": self._today_str(), "count": 0}
-            self._save_state()
-        return max(0, self.max_per_day - int(self.state.get("count", 0)))
-
-    def can_call(self, min_needed=1):
-        return self.remaining_today() >= min_needed
-
-    def wait_and_record(self):
-        if not self.can_call(1):
-            return False
-        now = time.monotonic()
-        while self.minute_timestamps and (now - self.minute_timestamps[0]) >= 60.0:
-            self.minute_timestamps.popleft()
-        if len(self.minute_timestamps) >= self.max_per_minute:
-            sleep_for = 60.0 - (now - self.minute_timestamps[0]) + 0.3
-            if sleep_for > 0:
-                log.info("Gemini rate limit (%d/min) reached. Sleeping %.1fs...", self.max_per_minute, sleep_for)
-                time.sleep(sleep_for)
-        self.minute_timestamps.append(time.monotonic())
-        self.state["count"] = int(self.state.get("count", 0)) + 1
-        self._save_state()
-        return True
-
-
-class DailyGeminiQuotaExhausted(RuntimeError):
-    pass
-
-
-class MultiKeyRotator:
-    def __init__(self, name, keys, max_per_min=14, max_per_day=499, max_tpm=240000):
-        self.name = name
-        self.keys = [k.strip() for k in keys if k and k.strip()]
-        self.max_per_min = max_per_min
-        self.max_per_day = max_per_day
-        self.max_tpm = max_tpm
-        self.usage_history = {i: [] for i in range(len(self.keys))}
-        self.daily_count = {i: 0 for i in range(len(self.keys))}
-        self.cooldown_until = {i: 0.0 for i in range(len(self.keys))}
-        self.exhausted_today = set()
-        self.next_idx = 0
-
-    def acquire_key(self, estimated_tokens=4000):
-        num_keys = len(self.keys)
-        if num_keys == 0:
-            return None, None
-        for _ in range(4):
-            if len(self.exhausted_today) >= num_keys:
-                return None, None
-            now = time.time()
-            earliest_wait = None
-            for offset in range(num_keys):
-                idx = (self.next_idx + offset) % num_keys
-                if idx in self.exhausted_today:
-                    continue
-                if self.daily_count[idx] >= self.max_per_day:
-                    self.exhausted_today.add(idx)
-                    continue
-                cutoff = now - 60.0
-                self.usage_history[idx] = [(t, tok) for (t, tok) in self.usage_history[idx] if t > cutoff]
-                if now < self.cooldown_until[idx]:
-                    w = self.cooldown_until[idx] - now
-                    earliest_wait = w if earliest_wait is None else min(earliest_wait, w)
-                    continue
-                curr_rpm = len(self.usage_history[idx])
-                curr_tpm = sum(tok for (_, tok) in self.usage_history[idx])
-                if curr_rpm < self.max_per_min and (curr_tpm + estimated_tokens) <= self.max_tpm:
-                    self.usage_history[idx].append((now, estimated_tokens))
-                    self.daily_count[idx] += 1
-                    self.next_idx = (idx + 1) % num_keys
-                    return idx, self.keys[idx]
-                else:
-                    w = (self.usage_history[idx][0][0] + 60.0) - now + 1.5
-                    earliest_wait = w if earliest_wait is None else min(earliest_wait, w)
-            time.sleep(max(2.0, min(earliest_wait or 6.0, 25.0)))
-        return None, None
-
-    def mark_key_rate_limited(self, idx, err_msg="", cooldown_sec=60.0):
-        if idx is None:
-            return
-        e_low = str(err_msg).lower()
-        if any(w in e_low for w in ("depleted", "daily", "per_day", "invalid", "api_key_invalid", "unauthorized", "401")):
-            self.exhausted_today.add(idx)
+class WebPublisher:
+    def __init__(
+        self,
+        gh_token: str | None = None,
+        repo: str | None = None,
+        branch: str | None = None,
+        site_base_url: str | None = None,
+    ):
+        env_web_tok = (os.getenv("WEB_GH_TOKEN") or "").strip()
+        env_gh_tok = (os.getenv("GITHUB_TOKEN") or "").strip()
+        if gh_token:
+            self.gh_token = gh_token.strip()
+            self.token_source = "custom_arg"
+        elif env_web_tok:
+            self.gh_token = env_web_tok
+            self.token_source = "WEB_GH_TOKEN"
+        elif env_gh_tok:
+            self.gh_token = env_gh_tok
+            self.token_source = "GITHUB_TOKEN"
         else:
-            self.cooldown_until[idx] = time.time() + cooldown_sec
-
-
-GEMINI_LIMITER = GeminiRateLimiter(GEMINI_MAX_PER_MINUTE, GEMINI_MAX_PER_DAY, GEMINI_STATE_FILE)
-GEMINI_ROTATOR = MultiKeyRotator("Gemini", GEMINI_API_KEYS, GEMINI_MAX_PER_MINUTE, GEMINI_MAX_PER_DAY, GEMINI_MAX_TPM)
-OPENROUTER_ROTATOR = MultiKeyRotator("OpenRouter Backup", OPENROUTER_KEYS, 5, 20)
-
-
-# ==========================================
-# 3. CORE HELPERS & SQLITE LOCK
-# ==========================================
-def get_ist_now():
-    return datetime.now(IST_TZ)
-
-
-def clean_md(text):
-    if not text:
-        return ""
-    return html.unescape(str(text)).replace("**", "").replace("##", "").replace("`", "").strip()
-
-
-def strip_html(html_str):
-    txt = re.sub(r"<[^>]+>", " ", str(html_str or ""))
-    return " ".join(txt.split())
-
-
-def enforce_english_digits(obj):
-    if isinstance(obj, str):
-        return obj.translate(INDIC_DIGIT_TRANS)
-    if isinstance(obj, list):
-        return [enforce_english_digits(x) for x in obj]
-    if isinstance(obj, dict):
-        return {k: enforce_english_digits(v) for k, v in obj.items()}
-    return obj
-
-
-def clean_meta_description(text, max_len=155, lang_code="en"):
-    s = " ".join(str(text or "").split()).strip()
-    end_punct = "।" if lang_code == "hi" else "."
-    if len(s) <= max_len:
-        if s and s[-1] not in ".!?।":
-            s += end_punct
-        return s
-    cut = s[:max_len].rsplit(" ", 1)[0].rstrip(" ,;:-–—")
-    if lang_code == "en":
-        dangling = {"for", "of", "the", "a", "an", "to", "in", "on", "at", "by", "from", "with", "and", "or", "worth", "under", "as"}
-        parts = cut.split()
-        while parts and parts[-1].lower().strip(".,;:") in dangling:
-            parts.pop()
-        cut = " ".join(parts).rstrip(" ,;:-–—")
-    if cut and cut[-1] not in ".!?।":
-        cut += end_punct
-    return cut
-
-
-def clean_grammar_typos(obj, lang_hint=""):
-    """5 ભાષાઓમાં AI ગ્રામર, ટાઈપો, કોમા અને શાબ્દિક અનુવાદની ભૂલો ઓટો-સુધારે છે."""
-    if isinstance(obj, str):
-        s = obj
-        s = re.sub(r"\ban\s+(Rs\.?|₹)", r"a \1", s)
-        s = re.sub(r"\bAn\s+(Rs\.?|₹)", r"A \1", s)
-        for pat, rep in AUTO_REPLACE_CLICHES:
-            s = re.sub(pat, rep, s, flags=re.IGNORECASE)
-
-        if lang_hint == "hi" or re.search(r"[\u0900-\u097F]", s):
-            s = s.replace("दोपहर 4:00 PM IST", "शाम 4:00 बजे IST")
-            s = s.replace("दोपहर 4:00 PM", "शाम 4:00 बजे")
-            s = s.replace("दोपहर 4 बजे", "शाम 4 बजे")
-            s = s.replace("टिके हुए है", "टिका हुआ है")
-            s = s.replace("बाजार आदेश", "नया ऑर्डर")
-            s = s.replace("तार्किक चुनौती", "लॉजिस्टिक्स से जुड़ी चुनौती")
-            s = s.replace("यह ध्यान देने योग्य है कि", "खास बात यह है कि")
-            s = s.replace("निष्कर्ष के तौर पर", "संक्षेप में")
-            s = re.sub(r"(\d[\d,\.]*)\s+crores?\b", r"\1 करोड़", s, flags=re.IGNORECASE)
-            s = re.sub(r"(\d[\d,\.]*)\s+lakhs?\b", r"\1 लाख", s, flags=re.IGNORECASE)
-
-        if lang_hint == "gu" or re.search(r"[\u0A80-\u0AFF]", s):
-            s = s.replace("પ્રજ ઇન્ડસ્ટ્રીઝ", "પ્રાજ ઇન્ડસ્ટ્રીઝ")
-            s = s.replace("બૌર્સીસ પર", "શેરબજારમાં")
-            s = s.replace("બૌર્સીસ", "શેરબજાર")
-            s = s.replace("formal ઘોષણા", "સત્તાવાર જાહેરાત")
-            s = s.replace("અંતમાં કહીએ તો", "ટૂંકમાં")
-            s = s.replace("એ નોંધવું મહત્વપૂર્ણ છે કે", "ખાસ વાત એ છે કે")
-            s = re.sub(r"\bપ\s+(પોઝિટિવ)", r"\1", s)
-            s = re.sub(r"(\d[\d,\.]*)\s+crores?\b", r"\1 કરોડ", s, flags=re.IGNORECASE)
-            s = re.sub(r"(\d[\d,\.]*)\s+lakhs?\b", r"\1 લાખ", s, flags=re.IGNORECASE)
-
-        if lang_hint == "ta" or re.search(r"[\u0B80-\u0BFF]", s):
-            s = re.sub(r"(\d[\d,\.]*)\s+crores?\b", r"\1 கோடி", s, flags=re.IGNORECASE)
-            s = re.sub(r"(\d[\d,\.]*)\s+lakhs?\b", r"\1 லட்சம்", s, flags=re.IGNORECASE)
-
-        if lang_hint == "te" or re.search(r"[\u0C00-\u0C7F]", s):
-            s = re.sub(r"(\d[\d,\.]*)\s+crores?\b", r"\1 కోట్లు", s, flags=re.IGNORECASE)
-            s = re.sub(r"(\d[\d,\.]*)\s+lakhs?\b", r"\1 లక్షలు", s, flags=re.IGNORECASE)
-
-        return s
-    if isinstance(obj, list):
-        return [clean_grammar_typos(x, lang_hint=lang_hint) for x in obj]
-    if isinstance(obj, dict):
-        return {k: clean_grammar_typos(v, lang_hint=lang_hint) for k, v in obj.items()}
-    return obj
-
-
-def fmt_volume(vol):
-    try:
-        v = float(vol or 0)
-        if v >= 1e7:
-            return f"{v / 1e7:.2f} Cr"
-        if v >= 1e5:
-            return f"{v / 1e5:.2f} Lakh"
-        if v > 0:
-            return f"{int(v):,}"
-    except Exception:
-        pass
-    return "N/A"
-
-
-def init_db():
-    with sqlite3.connect(DB_PATH) as conn:
-        conn.execute("""
-            CREATE TABLE IF NOT EXISTS intraday_posted (
-                post_key TEXT PRIMARY KEY,
-                title TEXT,
-                blog_url TEXT,
-                posted_at TEXT
-            )
-        """)
-        conn.commit()
-
-
-def is_key_in_db(post_key):
-    with sqlite3.connect(DB_PATH) as conn:
-        return conn.execute("SELECT 1 FROM intraday_posted WHERE post_key = ?", (post_key,)).fetchone() is not None
-
-
-def get_total_posted_count():
-    with sqlite3.connect(DB_PATH) as conn:
-        row = conn.execute("SELECT COUNT(*) FROM intraday_posted").fetchone()
-        return int(row[0]) if row else 0
-
-
-def save_key_in_db(post_key, title, blog_url):
-    with sqlite3.connect(DB_PATH) as conn:
-        conn.execute(
-            "INSERT OR IGNORE INTO intraday_posted(post_key, title, blog_url, posted_at) VALUES(?, ?, ?, ?)",
-            (post_key, title, blog_url, get_ist_now().isoformat()),
-        )
-        conn.commit()
-
-
-def build_dynamic_intraday_angle(index_pulse, preopen_buying, after_hours_orders, is_monday):
-    """રોજનો ઇન્ટ્રાડે રિપોર્ટ એકસરખો ટેમ્પલેટ ન લાગે તે માટે બજારની પરિસ્થિતિ મુજબ તાજો એંગલ નક્કી કરે છે."""
-    nifty = next((x for x in (index_pulse or []) if "nifty 50" in x.get("name", "").lower()), None)
-    pct = float(nifty.get("pct_num", 0.0)) if nifty else 0.0
-    n_ord = len(after_hours_orders or [])
-    n_po = len(preopen_buying or [])
-
-    if is_monday and n_ord >= 3:
-        return (
-            f"WEEKEND ORDER FLOW & MONDAY OPEN ANGLE: {n_ord} corporate order wins came in over the weekend window. "
-            "Lead with how Nifty 50 and Bank Nifty open against their pivot levels, then spotlight the fresh order-book counters and pre-open buying pockets."
-        )
-    if pct >= 0.65:
-        return (
-            f"BULLISH MOMENTUM & RESISTANCE-TEST ANGLE: Nifty 50 is up {pct:+.2f}%. "
-            "Frame the piece around whether benchmark indices can hold above the central Pivot (PP) and test R1, alongside where buying depth is strongest in the NSE pre-open."
-        )
-    if pct <= -0.65:
-        return (
-            f"CAUTION & SUPPORT-DEFENSE ANGLE: Nifty 50 is trading down {pct:+.2f}%. "
-            "Frame the story calmly around key S1 support zones on Nifty 50 and Bank Nifty, while highlighting stocks showing relative buying strength or fresh order backing."
-        )
-    if n_po >= 5:
-        return (
-            "RANGE-BOUND INDEX, STOCK-SPECIFIC ACTION ANGLE: Benchmark indices are hovering near their Pivot (PP), "
-            f"so focus tightly on stock-specific action — {n_po} NSE pre-open high-buying counters and active Mid/Small Cap movers."
-        )
-    return (
-        "CRISP MORNING DESK ANGLE: Write like a sharp Mumbai markets editor — lead with Nifty 50 and Bank Nifty pivot zones, "
-        "followed by pre-open order-book demand, after-hours corporate orders, and active Large/Mid/Small Cap movers."
-    )
-
-
-# ==========================================
-# 4. THUMBNAIL ENGINE
-# ==========================================
-def load_author_photo():
-    for fname in AUTHOR_IMAGE_CANDIDATES:
-        if os.path.exists(fname):
-            return Image.open(fname).convert("RGBA")
-    for fname in sorted(os.listdir(".")):
-        if fname.lower().endswith((".png", ".jpg", ".jpeg", ".webp")) and not fname.startswith("thumb_"):
-            return Image.open(fname).convert("RGBA")
-    return None
-
-
-def remove_white_bg_numpy(img_rgba, threshold=236):
-    data = np.array(img_rgba)
-    r, g, b, a = data[:, :, 0], data[:, :, 1], data[:, :, 2], data[:, :, 3]
-    white_mask = (r >= threshold) & (g >= threshold) & (b >= threshold)
-    data[white_mask, 3] = 0
-    near_white = (~white_mask) & (r >= threshold - 20) & (g >= threshold - 20) & (b >= threshold - 20) & (a > 0)
-    avg = ((r[near_white].astype(np.int32) + g[near_white].astype(np.int32) + b[near_white].astype(np.int32)) // 3)
-    data[near_white, 3] = np.clip((threshold - avg) * 12, 0, 255).astype(np.uint8)
-    return Image.fromarray(data)
-
-
-def load_thumb_font(size, bold=True):
-    candidates = [
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-        "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf",
-        "arialbd.ttf", "arial.ttf",
-    ]
-    for p in candidates:
-        if os.path.exists(p):
-            try:
-                return ImageFont.truetype(p, size)
-            except Exception:
-                pass
-    return ImageFont.load_default()
-
-
-def wrap_lines_to_px(draw, text, font, max_w):
-    words, lines, cur = text.split(), [], ""
-    for w in words:
-        test = f"{cur} {w}".strip()
-        bbox = draw.textbbox((0, 0), test, font=font)
-        if (bbox[2] - bbox[0]) <= max_w:
-            cur = test
-        else:
-            if cur:
-                lines.append(cur)
-            cur = w
-    if cur:
-        lines.append(cur)
-    return lines
-
-
-def fit_text_box(draw, text, max_w, start_sz=54, min_sz=28, max_lines=2):
-    for sz in range(start_sz, min_sz - 1, -2):
-        fnt = load_thumb_font(sz, bold=True)
-        lines = wrap_lines_to_px(draw, text, fnt, max_w)
-        if len(lines) <= max_lines and all((draw.textbbox((0, 0), l, font=fnt)[2] - draw.textbbox((0, 0), l, font=fnt)[0]) <= max_w for l in lines):
-            return fnt, lines
-    fnt = load_thumb_font(min_sz, bold=True)
-    return fnt, wrap_lines_to_px(draw, text, fnt, max_w)[:max_lines]
-
-
-def draw_candlestick_bg(canvas, th, seed_str):
-    W, H = canvas.size
-    overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    odraw = ImageDraw.Draw(overlay)
-    for x in range(0, W, 64):
-        odraw.line([(x, 0), (x, H)], fill=(255, 255, 255, 13), width=1)
-    for y in range(0, H, 64):
-        odraw.line([(0, y), (W, y)], fill=(255, 255, 255, 13), width=1)
-    rng, pts, base_y = random.Random(seed_str), [], 555
-    for i in range(18):
-        cx = 45 + i * 44
-        base_y = max(210, min(585, base_y + rng.randint(-36, 22)))
-        body_h = rng.randint(24, 70)
-        col = (34, 197, 94, 46) if rng.random() > 0.35 else (239, 68, 68, 38)
-        odraw.line([(cx, max(150, base_y - body_h // 2 - 22)), (cx, min(635, base_y + body_h // 2 + 22))], fill=col, width=3)
-        odraw.rounded_rectangle([cx - 8, base_y - body_h // 2, cx + 8, base_y + body_h // 2], radius=3, fill=col)
-        pts.append((cx, base_y - 18))
-    if len(pts) >= 2:
-        glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        ImageDraw.Draw(glow).line(pts, fill=(*th["chart"], 130), width=7)
-        glow = glow.filter(ImageFilter.GaussianBlur(radius=6))
-        overlay = Image.alpha_composite(overlay, glow)
-        ImageDraw.Draw(overlay).line(pts, fill=(*th["chart"], 195), width=3)
-    return Image.alpha_composite(canvas, overlay)
-
-
-def create_local_unique_thumbnail(main_label, thumb_headline, badge_text, sub_info, slug_id, theme_index=0):
-    W, H = 1280, 720
-    th = THUMB_THEMES[theme_index % len(THUMB_THEMES)]
-    canvas = Image.new("RGBA", (W, H), (*th["bg1"], 255))
-    draw = ImageDraw.Draw(canvas)
-    for y in range(H):
-        t = y / H
-        r = int(th["bg1"][0] + (th["bg2"][0] - th["bg1"][0]) * t)
-        g = int(th["bg1"][1] + (th["bg2"][1] - th["bg1"][1]) * t)
-        b = int(th["bg1"][2] + (th["bg2"][2] - th["bg1"][2]) * t)
-        draw.line([(0, y), (W, y)], fill=(r, g, b, 255))
-    canvas = draw_candlestick_bg(canvas, th, slug_id)
-
-    lights = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ldraw = ImageDraw.Draw(lights)
-    ldraw.ellipse([710, 30, 1310, 650], fill=(*th["glow"], 95))
-    ldraw.ellipse([800, 110, 1220, 560], fill=(*th["accent"], 75))
-    ldraw.ellipse([-120, -80, 780, 740], fill=(4, 10, 22, 145))
-    canvas = Image.alpha_composite(canvas, lights.filter(ImageFilter.GaussianBlur(radius=45)))
-
-    author = load_author_photo()
-    if author is not None:
-        try:
-            w_a, h_a = author.size
-            corners = [author.getpixel((2, 2)), author.getpixel((w_a - 3, 2)), author.getpixel((2, h_a - 3)), author.getpixel((w_a - 3, h_a - 3))]
-            if sum(1 for r, g, b, a in corners if a > 220 and r > 230 and g > 230 and b > 230) >= 2:
-                author = remove_white_bg_numpy(author)
-            bbox = author.getbbox()
-            if bbox:
-                author = author.crop(bbox)
-            rgb_p = ImageEnhance.Sharpness(ImageEnhance.Color(ImageEnhance.Contrast(author.convert("RGB")).enhance(1.07)).enhance(1.06)).enhance(1.16)
-            author_enh = rgb_p.convert("RGBA")
-            author_enh.putalpha(author.getchannel("A"))
-            author = author_enh
-            target_h = 610
-            target_w = int(author.width * (target_h / author.height))
-            if target_w > 540:
-                target_h = int(target_h * (540 / target_w))
-                target_w = 540
-            author = author.resize((target_w, target_h), Image.Resampling.LANCZOS)
-            paste_x, paste_y = W - target_w - 16, H - target_h - 44
-            rim_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-            rim_fill = Image.new("RGBA", author.size, (*th["accent"], 210))
-            rim_fill.putalpha(author.getchannel("A"))
-            rim_layer.paste(rim_fill, (paste_x - 6, paste_y - 4))
-            canvas = Image.alpha_composite(canvas, rim_layer.filter(ImageFilter.GaussianBlur(radius=18)))
-            canvas.paste(author, (paste_x, paste_y), author)
-        except Exception as exc:
-            log.warning("Thumbnail author photo warning: %s", exc)
-
-    draw = ImageDraw.Draw(canvas)
-    draw.rectangle([0, 0, W, 9], fill=(*th["accent"], 255))
-    TEXT_X, MAX_W = 56, 660
-
-    clean_badge = re.sub(r"[^A-Za-z0-9\s\-&|]", "", str(badge_text or "INTRADAY PIVOTS")).strip().upper()[:30]
-    f_badge = load_thumb_font(24, bold=True)
-    tb = draw.textbbox((0, 0), clean_badge, font=f_badge)
-    bw = min(MAX_W, (tb[2] - tb[0]) + 56)
-    draw.rounded_rectangle([TEXT_X, 46, TEXT_X + bw, 98], radius=10, fill=(*th["badge"], 255))
-    draw.text((TEXT_X + 28, 57), clean_badge, font=f_badge, fill=(255, 255, 255, 255))
-
-    clean_main = " ".join(re.sub(r"[^\x20-\x7E&]", "", str(main_label)).split()).upper()[:26]
-    f_main, main_lines = fit_text_box(draw, clean_main, MAX_W - 28, start_sz=54, min_sz=34, max_lines=2)
-    y_cur = 128
-    for idx, line in enumerate(main_lines):
-        lb = draw.textbbox((0, 0), line, font=f_main)
-        lw, lh = lb[2] - lb[0], lb[3] - lb[1]
-        if idx == 0:
-            draw.rounded_rectangle([TEXT_X - 6, y_cur - 6, TEXT_X + lw + 26, y_cur + lh + 18], radius=10, fill=(*th["accent"], 255))
-            draw.text((TEXT_X + 10, y_cur), line, font=f_main, fill=(*th["accent_txt"], 255))
-            y_cur += lh + 32
-        else:
-            draw.text((TEXT_X + 4, y_cur + 4), line, font=f_main, fill=(0, 0, 0, 220))
-            draw.text((TEXT_X, y_cur), line, font=f_main, fill=(255, 255, 255, 255))
-            y_cur += lh + 22
-
-    clean_hl = " ".join(re.sub(r"[^\x20-\x7E₹%+.-]", "", str(thumb_headline)).split()).upper()
-    f_hl, hl_lines = fit_text_box(draw, clean_hl, MAX_W, start_sz=44, min_sz=28, max_lines=3)
-    y_cur += 10
-    for line in hl_lines:
-        lb = draw.textbbox((0, 0), line, font=f_hl)
-        draw.text((TEXT_X + 4, y_cur + 4), line, font=f_hl, fill=(0, 0, 0, 230))
-        draw.text((TEXT_X, y_cur), line, font=f_hl, fill=(255, 255, 255, 255), stroke_width=2, stroke_fill=(0, 0, 0, 220))
-        y_cur += (lb[3] - lb[1]) + 20
-
-    clean_sub = re.sub(r"[^\x20-\x7E₹,.%|•\-]", "", str(sub_info)).strip().upper()
-    if clean_sub:
-        draw.text((TEXT_X, min(H - 122, y_cur + 14)), clean_sub[:46], font=load_thumb_font(23, bold=True), fill=(203, 213, 225, 255))
-
-    bar_y = H - 72
-    draw.rectangle([0, bar_y, W, H], fill=(10, 15, 28, 248))
-    draw.rectangle([0, bar_y, W, bar_y + 4], fill=(*th["accent"], 255))
-    draw.rounded_rectangle([46, bar_y + 14, 326, H - 12], radius=7, fill=(*th["accent"], 255))
-    draw.text((64, bar_y + 21), "MARKET MUNAFA", font=load_thumb_font(27, bold=True), fill=(15, 23, 42, 255))
-    draw.text((350, bar_y + 23), f"NSE/BSE LIVE DATA   •   {get_ist_now().strftime('%d %b %Y').upper()}", font=load_thumb_font(23, bold=False), fill=(226, 232, 240, 255))
-
-    out_path = os.path.join(THUMBNAIL_DIR, f"thumb_intra_{slug_id}.jpg")
-    canvas.convert("RGB").save(out_path, "JPEG", quality=90, optimize=True)
-    return out_path
-
-
-# ==========================================
-# 5. NSE LIVE SESSION (PRIMARY) + PREVIOUS-DAY PIVOTS & YAHOO FALLBACK
-# ==========================================
-def calculate_standard_pivots(high_val, low_val, close_val, fallback_price=0.0, is_index=False):
-    h, l, c = float(high_val or 0), float(low_val or 0), float(close_val or 0)
-    if h <= 0 or l <= 0 or c <= 0 or h < l:
-        p = float(fallback_price or c or 0)
-        if p <= 0:
-            return {"pp": "N/A", "s1": "N/A", "s2": "N/A", "r1": "N/A", "r2": "N/A", "pp_num": 0, "s1_num": 0, "s2_num": 0, "r1_num": 0, "r2_num": 0}
-        h, l, c = p * 1.012, p * 0.988, p
-    pp = (h + l + c) / 3.0
-    r1, s1 = (2.0 * pp) - l, (2.0 * pp) - h
-    r2, s2 = pp + (h - l), pp - (h - l)
-    _f = (lambda v: f"{v:,.1f}") if is_index else (lambda v: f"₹{v:,.2f}")
-    return {
-        "pp": _f(pp), "s1": _f(s1), "s2": _f(s2), "r1": _f(r1), "r2": _f(r2),
-        "pp_num": round(pp, 2), "s1_num": round(s1, 2), "s2_num": round(s2, 2),
-        "r1_num": round(r1, 2), "r2_num": round(r2, 2),
-    }
-
-
-def fetch_prev_day_ohlc_yahoo(symbol):
-    try:
-        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(symbol, safe='^.')}?interval=1d&range=7d"
-        r = c_requests.get(url, impersonate="chrome120", timeout=8)
-        if r.status_code != 200:
-            return None
-        res_arr = r.json().get("chart", {}).get("result") or []
-        if not res_arr:
-            return None
-        data = res_arr[0]
-        timestamps = data.get("timestamp") or []
-        quote = ((data.get("indicators") or {}).get("quote") or [{}])[0]
-        highs = quote.get("high") or []
-        lows = quote.get("low") or []
-        closes = quote.get("close") or []
-
-        today_ist = get_ist_now().date()
-        valid_days = []
-        for ts, h, l, c in zip(timestamps, highs, lows, closes):
-            if h is None or l is None or c is None or float(h) <= 0 or float(l) <= 0 or float(c) <= 0:
-                continue
-            d_ist = datetime.fromtimestamp(ts, tz=IST_TZ).date()
-            valid_days.append((d_ist, float(h), float(l), float(c)))
-
-        if not valid_days:
-            return None
-
-        prev_days = [row for row in valid_days if row[0] < today_ist]
-        chosen = prev_days[-1] if prev_days else valid_days[-1]
-        return {"high": chosen[1], "low": chosen[2], "close": chosen[3], "date": chosen[0].isoformat()}
-    except Exception:
-        return None
-
-
-def create_nse_session():
-    sess = c_requests.Session(impersonate="chrome120")
-    headers = {
-        "Accept": "application/json, text/plain, */*",
-        "Accept-Language": "en-IN,en;q=0.9",
-        "Referer": "https://www.nseindia.com/",
-    }
-    try:
-        sess.get("https://www.nseindia.com/", headers=headers, timeout=12)
-        time.sleep(1.0)
-    except Exception as exc:
-        log.warning("NSE session init warning: %s", exc)
-    return sess, headers
-
-
-def fetch_nse_indices_live(nse_sess, nse_headers):
-    pulse_list = []
-    try:
-        r = nse_sess.get("https://www.nseindia.com/api/allIndices", headers=nse_headers, timeout=15)
-        if r.status_code != 200:
-            return []
-        rows = (r.json() or {}).get("data", [])
-        target_map = {
-            "NIFTY 50": ("Nifty 50", "^NSEI"),
-            "NIFTY BANK": ("Bank Nifty", "^NSEBANK"),
+            self.gh_token = ""
+            self.token_source = "NONE"
+
+        self.repo = (
+            repo
+            or os.getenv("WEB_REPO")
+            or "sr9429743686/marketmunafa-web"
+        ).strip()
+        self.branch = (
+            branch
+            or os.getenv("WEB_BRANCH")
+            or "main"
+        ).strip()
+        self.site_base_url = (
+            site_base_url
+            or os.getenv("SITE_BASE_URL")
+            or os.getenv("BLOG_BASE_URL")
+            or "https://marketmunafa.com"
+        ).strip().rstrip("/")
+        self.use_clean_urls = os.getenv("CLEAN_POST_URLS", "1").strip().lower() not in ("0", "false", "no")
+
+        self.repo_api = f"https://api.github.com/repos/{self.repo}"
+        self.api_base = f"{self.repo_api}/contents"
+        self.headers = {
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
         }
-        for item in rows:
-            idx_name = str(item.get("index") or "").upper().strip()
-            if idx_name not in target_map:
-                continue
-            disp_name, y_sym = target_map[idx_name]
-            last_p = float(item.get("last") or 0)
-            prev_c = float(item.get("previousClose") or last_p)
-            diff = last_p - prev_c
-            pct = float(item.get("percentChange") or ((diff / prev_c) * 100 if prev_c else 0))
+        if self.gh_token:
+            self.headers["Authorization"] = f"Bearer {self.gh_token}"
 
-            prev_ohlc = fetch_prev_day_ohlc_yahoo(y_sym)
-            if prev_ohlc:
-                lv = calculate_standard_pivots(prev_ohlc["high"], prev_ohlc["low"], prev_ohlc["close"], fallback_price=prev_c, is_index=True)
-            else:
-                lv = calculate_standard_pivots(0, 0, 0, fallback_price=prev_c, is_index=True)
+    def is_configured(self) -> bool:
+        return bool(self.gh_token and self.repo)
 
-            pulse_list.append({
-                "name": disp_name,
-                "level": f"{last_p:,.1f}",
-                "change": f"{diff:+.1f} ({pct:+.2f}%)",
-                "diff_num": round(diff, 2),
-                "pct_num": round(pct, 2),
-                "pivot": lv["pp"],
-                "support": lv["s1"],
-                "s2": lv["s2"],
-                "resistance": lv["r1"],
-                "r2": lv["r2"],
-            })
-        if pulse_list:
-            log.info("✅ Fetched live Nifty 50 & Bank Nifty from NSE API with Previous-Day Standard Pivots.")
-    except Exception as exc:
-        log.warning("NSE allIndices API warning: %s", exc)
-    return pulse_list
+    @staticmethod
+    def _normalize_url_key(url: str) -> str:
+        u = str(url or "").strip().lower().rstrip("/")
+        if u.endswith(".html"):
+            u = u[:-5]
+        return u
 
+    @staticmethod
+    def slugify(text: str, max_len: int = 80) -> str:
+        text = (text or "").lower().strip()
+        text = re.sub(r"(\d),(\d)", r"\1\2", text)
+        text = re.sub(r"(\d)\.(\d)", r"\1-\2", text)
+        text = re.sub(r"(?<=[a-z])\.(?=[a-z])", "", text)
+        text = re.sub(r"[^a-z0-9\s-]", " ", text)
+        text = re.sub(r"[\s_-]+", "-", text).strip("-")
+        if not text:
+            return "market-update"
+        if len(text) <= max_len:
+            return text
+        cut = text[:max_len]
+        if "-" in cut and text[max_len:max_len + 1] != "-":
+            cut = cut.rsplit("-", 1)[0]
+        return cut.strip("-") or text[:max_len].strip("-")
 
-def fetch_nse_index_movers(nse_sess, nse_headers, index_name, cap_label, max_count=5):
-    raw_movers = []
-    try:
-        url = f"https://www.nseindia.com/api/equity-stockIndices?index={urllib.parse.quote(index_name)}"
-        r = nse_sess.get(url, headers=nse_headers, timeout=15)
-        if r.status_code != 200:
-            return []
-        for row in (r.json() or {}).get("data", []):
-            sym = str(row.get("symbol") or "").strip()
-            if not sym or sym.upper() == index_name.upper() or row.get("priority") == 1:
-                continue
-            price = float(row.get("lastPrice") or 0)
-            prev_c = float(row.get("previousClose") or price)
-            open_p = float(row.get("open") or price)
-            high_p = float(row.get("dayHigh") or price)
-            low_p = float(row.get("dayLow") or price)
-            vol = float(row.get("totalTradedVolume") or 0)
-            pct = float(row.get("pChange") or 0)
-            diff = float(row.get("change") or (price - prev_c))
-            if price <= 0:
-                continue
-            raw_movers.append({
-                "name": str((row.get("meta") or {}).get("companyName") or sym).strip()[:28],
-                "ticker": sym,
-                "cap_label": cap_label,
-                "price": f"₹{price:,.2f}",
-                "price_num": round(price, 2),
-                "prev_c_num": prev_c,
-                "open_str": f"₹{open_p:,.2f}",
-                "high_str": f"₹{high_p:,.2f}",
-                "low_str": f"₹{low_p:,.2f}",
-                "prev_close_str": f"₹{prev_c:,.2f}",
-                "volume_str": fmt_volume(vol),
-                "change": f"{diff:+.2f}",
-                "pChange": f"{pct:.2f}",
-                "pct_num": round(pct, 2),
-            })
+    @staticmethod
+    def _plain_text_from_html(raw_html: str) -> str:
+        cleaned = re.sub(r"<(script|style|noscript)[^>]*>.*?</\1>", " ", str(raw_html or ""), flags=re.IGNORECASE | re.DOTALL)
+        cleaned = re.sub(r"<[^>]+>", " ", cleaned)
+        return re.sub(r"\s+", " ", html.unescape(cleaned)).strip()
 
-        raw_movers.sort(key=lambda x: abs(x["pct_num"]), reverse=True)
-        top_movers = raw_movers[:max_count]
+    @staticmethod
+    def truncate_text(text: str, max_len: int = 155, lang_code: str = "en") -> str:
+        s = re.sub(r"\s+", " ", str(text or "")).strip()
+        end_punct = "।" if lang_code == "hi" else "."
+        if len(s) <= max_len:
+            if s and s[-1] not in ".!?।":
+                s += end_punct
+            return s
+        cut = s[:max_len].rsplit(" ", 1)[0].rstrip(" ,;:-–—")
+        if lang_code == "en":
+            dangling = {"for", "of", "the", "a", "an", "to", "in", "on", "at", "by", "from", "with", "and", "or", "worth", "under", "as"}
+            parts = cut.split()
+            while parts and parts[-1].lower().strip(".,;:") in dangling:
+                parts.pop()
+            cut = " ".join(parts).rstrip(" ,;:-–—")
+        if not cut:
+            cut = s[:max_len].strip()
+        if cut and cut[-1] not in ".!?।":
+            cut += end_punct
+        return cut
 
-        for m in top_movers:
-            prev_ohlc = fetch_prev_day_ohlc_yahoo(f"{m['ticker']}.NS")
-            if prev_ohlc:
-                m["levels"] = calculate_standard_pivots(prev_ohlc["high"], prev_ohlc["low"], prev_ohlc["close"], fallback_price=m["prev_c_num"], is_index=False)
-            else:
-                m["levels"] = calculate_standard_pivots(0, 0, 0, fallback_price=m["prev_c_num"], is_index=False)
-            m.pop("prev_c_num", None)
+    def _inject_schema_url(self, body_html: str, post_url: str, in_language: str = "en-IN") -> str:
+        if not body_html or not post_url or "application/ld+json" not in body_html:
+            return body_html
 
-        return top_movers
-    except Exception as exc:
-        log.warning("NSE equity-stockIndices (%s) warning: %s", index_name, exc)
-        return []
+        logo_url = f"{self.site_base_url}/logo.png"
 
+        def _patch_block(match: re.Match) -> str:
+            open_tag, raw_json, close_tag = match.group(1), match.group(2), match.group(3)
+            try:
+                data = json.loads(raw_json.strip())
+            except Exception:
+                return match.group(0)
 
-def get_nse_preopen_high_buying_stocks(nse_sess, nse_headers, max_count=8):
-    results = []
-    try:
-        po_headers = dict(nse_headers)
-        po_headers["Referer"] = "https://www.nseindia.com/market-data/pre-open-market-cm-and-emerge-market"
-        res = nse_sess.get("https://www.nseindia.com/api/market-data-pre-open?key=ALL", headers=po_headers, timeout=15)
-        if res.status_code != 200:
-            return results
+            items = data if isinstance(data, list) else [data]
+            changed = False
+            for obj in items:
+                if isinstance(obj, dict) and obj.get("@type") in ("NewsArticle", "Article", "BlogPosting"):
+                    if obj.get("mainEntityOfPage", {}).get("@id") != post_url:
+                        obj["mainEntityOfPage"] = {"@type": "WebPage", "@id": post_url}
+                        changed = True
+                    if obj.get("url") != post_url:
+                        obj["url"] = post_url
+                        changed = True
+                    if in_language and obj.get("inLanguage") != in_language:
+                        obj["inLanguage"] = in_language
+                        changed = True
+                    if "isAccessibleForFree" not in obj:
+                        obj["isAccessibleForFree"] = True
+                        changed = True
+                    pub = obj.get("publisher")
+                    if isinstance(pub, dict) and isinstance(pub.get("logo"), dict):
+                        cur_logo = str(pub["logo"].get("url", ""))
+                        if cur_logo.endswith("/assets/logo.png") or not cur_logo:
+                            pub["logo"]["url"] = logo_url
+                            changed = True
 
-        for row in (res.json() or {}).get("data", []):
-            meta = row.get("metadata") or {}
-            detail = (row.get("detail") or {}).get("preOpenMarket") or {}
-            symbol = str(meta.get("symbol") or "").strip()
-            last_p = float(meta.get("lastPrice") or detail.get("IEP") or 0)
-            pct = float(meta.get("pChange") or 0)
-            buy_qty = float(detail.get("totalBuyQuantity") or 0)
-            sell_qty = float(detail.get("totalSellQuantity") or 0)
-            if not symbol or last_p < 50 or buy_qty <= 0 or buy_qty <= sell_qty:
-                continue
+            if not changed:
+                return match.group(0)
+            patched = json.dumps(data, ensure_ascii=False)
+            return f"{open_tag}{patched}{close_tag}"
 
-            if sell_qty <= 0:
-                sell_qty_str = "0 (No Sellers)"
-                ratio_str = "Buyers Only"
-            else:
-                sell_qty_str = fmt_volume(sell_qty)
-                ratio_str = f"{round(buy_qty / sell_qty, 2):.2f}x"
+        return re.sub(
+            r'(<script\s+type=["\']application/ld\+json["\'][^>]*>)(.*?)(</script>)',
+            _patch_block,
+            body_html,
+            flags=re.IGNORECASE | re.DOTALL,
+        )
 
-            results.append({
-                "symbol": symbol,
-                "price": f"₹{last_p:,.2f}",
-                "pChange": f"{pct:+.2f}%",
-                "pct_num": round(pct, 2),
-                "buy_qty": fmt_volume(buy_qty),
-                "sell_qty": sell_qty_str,
-                "buy_qty_num": buy_qty,
-                "buy_sell_ratio": ratio_str,
-            })
-        results.sort(key=lambda x: (x["pct_num"] > 0, x["buy_qty_num"]), reverse=True)
-        if results:
-            log.info("✅ Fetched %d NSE Pre-Open high-buying stocks.", len(results[:max_count]))
-        return results[:max_count]
-    except Exception as exc:
-        log.warning("NSE Pre-Open API Warning: %s", exc)
-        return []
+    @staticmethod
+    def _validate_final_page_html(page_html: str, canonical_url: str, require_hreflang: bool = False) -> None:
+        errors = []
+        if '<meta charset="UTF-8"' not in page_html:
+            errors.append("Missing <meta charset='UTF-8'> tag.")
+        leftover_ph = re.findall(r"__MM_[A-Z0-9_]+__", page_html)
+        if leftover_ph:
+            errors.append(f"Unreplaced placeholder(s) found: {sorted(set(leftover_ph))}.")
+        if f'href="{html.escape(canonical_url, quote=True)}"' not in page_html:
+            errors.append("Canonical URL missing from final HTML.")
+        if require_hreflang and 'hreflang="x-default"' not in page_html:
+            errors.append("Missing hreflang alternate tags on multilingual page.")
 
+        ld_blocks = re.findall(
+            r'<script\s+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',
+            page_html,
+            flags=re.IGNORECASE | re.DOTALL,
+        )
+        for idx, raw_ld in enumerate(ld_blocks, 1):
+            try:
+                json.loads(raw_ld.strip())
+            except Exception as exc:
+                errors.append(f"Invalid JSON-LD block #{idx}: {exc}")
 
-def fetch_yahoo_ohlc_snapshot(symbol, is_index=False):
-    try:
-        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(symbol, safe='^.')}?interval=1d&range=7d"
-        r = c_requests.get(url, impersonate="chrome120", timeout=10)
-        if r.status_code != 200:
+        if errors:
+            raise ValueError("WebPublisher pre-upload check failed -> " + " | ".join(errors))
+
+    def _get_file_info(self, path: str) -> dict | None:
+        url = f"{self.api_base}/{path.lstrip('/')}"
+        resp = requests.get(
+            url,
+            headers=self.headers,
+            params={"ref": self.branch},
+            timeout=25,
+        )
+        if resp.status_code == 404:
             return None
-        res_arr = r.json().get("chart", {}).get("result") or []
-        if not res_arr:
-            return None
-        data = res_arr[0]
-        meta = data.get("meta") or {}
-        timestamps = data.get("timestamp") or []
-        quote = ((data.get("indicators") or {}).get("quote") or [{}])[0]
-        highs = quote.get("high") or []
-        lows = quote.get("low") or []
-        closes = quote.get("close") or []
-        opens = quote.get("open") or []
-        vols = quote.get("volume") or []
+        resp.raise_for_status()
+        return resp.json()
 
-        valid_closes = [float(x) for x in closes if x is not None]
-        valid_opens = [float(x) for x in opens if x is not None]
-        valid_vols = [float(x) for x in vols if x is not None]
+    def _put_file(self, path: str, content_bytes: bytes, message: str, max_retries: int = 3) -> dict:
+        if not self.is_configured():
+            raise RuntimeError("WEB_GH_TOKEN or WEB_REPO is missing for WebPublisher.")
 
-        curr = float(meta.get("regularMarketPrice") or (valid_closes[-1] if valid_closes else 0.0))
-        prev = float(meta.get("previousClose") or (valid_closes[-2] if len(valid_closes) >= 2 else curr))
-        if curr <= 0 or prev <= 0:
-            return None
+        clean_path = path.lstrip("/")
+        url = f"{self.api_base}/{clean_path}"
 
-        today_ist = get_ist_now().date()
-        valid_days = []
-        for ts, h, l, c in zip(timestamps, highs, lows, closes):
-            if h is None or l is None or c is None or float(h) <= 0 or float(l) <= 0 or float(c) <= 0:
+        for attempt in range(1, max_retries + 1):
+            existing = self._get_file_info(clean_path)
+            payload = {
+                "message": message,
+                "content": base64.b64encode(content_bytes).decode("ascii"),
+                "branch": self.branch,
+            }
+            if existing and "sha" in existing:
+                payload["sha"] = existing["sha"]
+
+            resp = requests.put(url, headers=self.headers, json=payload, timeout=30)
+            if resp.status_code in (500, 502, 503, 504) and attempt < max_retries:
+                time.sleep(2 * attempt)
                 continue
-            d_ist = datetime.fromtimestamp(ts, tz=IST_TZ).date()
-            valid_days.append((d_ist, float(h), float(l), float(c)))
+            resp.raise_for_status()
+            return resp.json()
 
-        prev_days = [row for row in valid_days if row[0] < today_ist]
-        if prev_days:
-            _, p_h, p_l, p_c = prev_days[-1]
-        elif valid_days:
-            _, p_h, p_l, p_c = valid_days[-1]
-        else:
-            p_h, p_l, p_c = 0.0, 0.0, 0.0
+        raise RuntimeError(f"Failed to upload {clean_path} after {max_retries} attempts.")
 
-        ref_o = float(valid_opens[-1]) if valid_opens else curr
-        vol = float(meta.get("regularMarketVolume") or (valid_vols[-1] if valid_vols else 0))
-        diff = curr - prev
-        pct = (diff / prev) * 100.0
-        return {
-            "price_num": round(curr, 2),
-            "prev_close": round(prev, 2),
-            "open_num": round(ref_o, 2),
-            "high_num": round(p_h or curr, 2),
-            "low_num": round(p_l or curr, 2),
-            "volume_str": fmt_volume(vol),
-            "diff_num": round(diff, 2),
-            "pct_num": round(pct, 2),
-            "pChange": f"{pct:.2f}",
-            "change": f"{diff:+.2f}",
-            "levels": calculate_standard_pivots(p_h, p_l, p_c, fallback_price=prev, is_index=is_index),
-        }
-    except Exception:
-        return None
+    def _resolve_branch_head_and_tree(self) -> tuple[str, str]:
+        """બ્રાન્ચનો HEAD SHA અને Tree SHA લાવે છે; જરૂર પડે તો repo નો default_branch ઓટો-ડિટેક્ટ કરે છે."""
+        br_url = f"{self.repo_api}/branches/{self.branch}"
+        r = requests.get(br_url, headers=self.headers, timeout=25)
+        if r.status_code == 404:
+            repo_r = requests.get(self.repo_api, headers=self.headers, timeout=25)
+            if repo_r.status_code == 404:
+                raise RuntimeError(
+                    f"GitHub API 404 on repo '{self.repo}' (using {self.token_source}). "
+                    "Add WEB_GH_TOKEN secret with Contents Read/Write permission on marketmunafa-web in this repository's Actions secrets & workflow YAML."
+                )
+            repo_r.raise_for_status()
+            default_br = str(repo_r.json().get("default_branch") or "").strip()
+            if default_br and default_br != self.branch:
+                print(f"   ℹ️ Auto-switched branch from '{self.branch}' to repo default '{default_br}'.")
+                self.branch = default_br
+                r = requests.get(f"{self.repo_api}/branches/{self.branch}", headers=self.headers, timeout=25)
+        r.raise_for_status()
+        commit_obj = r.json()["commit"]
+        return commit_obj["sha"], commit_obj["commit"]["tree"]["sha"]
 
+    def _commit_files_atomic(self, files_map: dict[str, bytes], message: str) -> str:
+        """
+        બધી ફાઈલો (5 HTML + થમ્બનેલ + index + sitemaps) માત્ર 1 જ GitHub કમિટ (= 1 Cloudflare બિલ્ડ) માં અપલોડ કરે છે.
+        GitHub PATCH માટે સાચો /git/refs/heads/{branch} એન્ડપોઈન્ટ વાપરે છે અને જરૂર પડે તો _put_file ફોલબેક કરે છે.
+        """
+        if not self.is_configured():
+            raise RuntimeError("WEB_GH_TOKEN or WEB_REPO is missing for WebPublisher.")
+        if not files_map:
+            return ""
 
-LARGE_CAP_WATCHLIST = [("Reliance Industries", "RELIANCE.NS"), ("TCS", "TCS.NS"), ("HDFC Bank", "HDFCBANK.NS"), ("ICICI Bank", "ICICIBANK.NS"), ("Infosys", "INFY.NS"), ("State Bank of India", "SBIN.NS"), ("Larsen & Toubro", "LT.NS"), ("Bharti Airtel", "BHARTIARTL.NS")]
-MID_CAP_WATCHLIST = [("RVNL", "RVNL.NS"), ("IRCTC", "IRCTC.NS"), ("Dixon Technologies", "DIXON.NS"), ("Polycab India", "POLYCAB.NS"), ("Suzlon Energy", "SUZLON.NS"), ("IREDA", "IREDA.NS"), ("Mazagon Dock", "MAZDOCK.NS"), ("BHEL", "BHEL.NS")]
-SMALL_CAP_WATCHLIST = [("CDSL", "CDSL.NS"), ("BSE Ltd", "BSE.NS"), ("Angel One", "ANGELONE.NS"), ("NBCC India", "NBCC.NS"), ("HUDCO", "HUDCO.NS"), ("IRCON International", "IRCON.NS"), ("HFCL", "HFCL.NS"), ("Praj Industries", "PRAJIND.NS")]
-
-
-def get_index_morning_pulse(nse_sess, nse_headers):
-    pulse = fetch_nse_indices_live(nse_sess, nse_headers)
-    if pulse:
-        return pulse
-    log.info("NSE indices unavailable; using Yahoo fallback with Previous-Day Standard Pivots.")
-    for name, symbol in [("Nifty 50", "^NSEI"), ("Bank Nifty", "^NSEBANK")]:
-        snap = fetch_yahoo_ohlc_snapshot(symbol, is_index=True)
-        if snap:
-            lv = snap["levels"]
-            pulse.append({
-                "name": name,
-                "level": f"{snap['price_num']:,.1f}",
-                "change": f"{snap['diff_num']:+.1f} ({snap['pct_num']:+.2f}%)",
-                "diff_num": snap["diff_num"],
-                "pct_num": snap["pct_num"],
-                "pivot": lv["pp"],
-                "support": lv["s1"],
-                "s2": lv["s2"],
-                "resistance": lv["r1"],
-                "r2": lv["r2"],
-            })
-    return pulse
-
-
-def _fallback_yahoo_movers(watchlist, cap_label, max_count=5):
-    movers = []
-    for comp_name, ticker in watchlist:
-        snap = fetch_yahoo_ohlc_snapshot(ticker, is_index=False)
-        if snap:
-            movers.append({
-                "name": comp_name,
-                "ticker": ticker.replace(".NS", ""),
-                "cap_label": cap_label,
-                "price": f"₹{snap['price_num']:,.2f}",
-                "price_num": snap["price_num"],
-                "open_str": f"₹{snap['open_num']:,.2f}",
-                "high_str": f"₹{snap['high_num']:,.2f}",
-                "low_str": f"₹{snap['low_num']:,.2f}",
-                "prev_close_str": f"₹{snap['prev_close']:,.2f}",
-                "volume_str": snap["volume_str"],
-                "change": snap["change"],
-                "pChange": snap["pChange"],
-                "pct_num": snap["pct_num"],
-                "levels": snap["levels"],
-            })
-    movers.sort(key=lambda x: abs(x["pct_num"]), reverse=True)
-    return movers[:max_count]
-
-
-def get_categorized_intraday_stocks(nse_sess, nse_headers):
-    large = fetch_nse_index_movers(nse_sess, nse_headers, "NIFTY 50", "Large Cap", 5) or _fallback_yahoo_movers(LARGE_CAP_WATCHLIST, "Large Cap", 5)
-    mid = fetch_nse_index_movers(nse_sess, nse_headers, "NIFTY MIDCAP 100", "Mid Cap", 5) or _fallback_yahoo_movers(MID_CAP_WATCHLIST, "Mid Cap", 5)
-    small = fetch_nse_index_movers(nse_sess, nse_headers, "NIFTY SMALLCAP 100", "Small Cap", 5) or _fallback_yahoo_movers(SMALL_CAP_WATCHLIST, "Small Cap", 5)
-    return {"large_cap": large, "mid_cap": mid, "small_cap": small}
-
-
-def _short_chart_label(name, ticker):
-    clean = str(name or ticker).strip()
-    if len(clean) <= 16:
-        return clean
-    for suffix in (" International", " Technologies", " Industries", " Limited", " Ltd.", " Ltd", " Corporation", " Corp", " Enterprises"):
-        if clean.endswith(suffix):
-            trimmed = clean[:-len(suffix)].strip()
-            if trimmed and len(trimmed) <= 16:
-                return trimmed
-    return str(ticker or clean[:16]).strip()[:16]
-
-
-def generate_intraday_movers_chart(categories, today_str):
-    combined = categories.get("large_cap", [])[:2] + categories.get("mid_cap", [])[:2] + categories.get("small_cap", [])[:2]
-    if not combined:
-        return ""
-    labels = [_short_chart_label(s["name"], s.get("ticker", "")) for s in combined]
-    data_vals = [round(s["pct_num"], 2) for s in combined]
-    colors = ["#0f766e" if v >= 0 else "#b91c1c" for v in data_vals]
-    chart_cfg = {
-        "type": "bar",
-        "data": {"labels": labels, "datasets": [{"label": "Session % Move", "backgroundColor": colors, "data": data_vals}]},
-        "options": {
-            "layout": {"padding": {"top": 26, "right": 14, "left": 10, "bottom": 8}},
-            "title": {"display": True, "text": f"Active NSE Movers Across Large, Mid & Small Cap (%) - {today_str}", "fontSize": 14, "fontColor": "#0f172a", "padding": 12},
-            "legend": {"display": False},
-            "scales": {"yAxes": [{"ticks": {"beginAtZero": True}}]},
-            "plugins": {"datalabels": {"display": True, "anchor": "end", "align": "top", "color": "#0f172a", "font": {"weight": "bold", "size": 11}}},
-        },
-    }
-    return f"https://quickchart.io/chart.png?w=720&h=360&bkg=white&c={urllib.parse.quote(json.dumps(chart_cfg))}"
-
-
-# ==========================================
-# 6. OFFICIAL BSE ANNOUNCEMENTS, CALENDAR & AFTER-4PM ORDER POSTS
-# ==========================================
-def get_after_hours_order_posts(recent_posts, max_count=None):
-    ist_now = get_ist_now()
-    is_monday = ist_now.weekday() == 0
-
-    if is_monday:
-        cutoff_dt = (ist_now - timedelta(days=3)).replace(hour=16, minute=0, second=0, microsecond=0)
-        end_dt = ist_now.replace(hour=9, minute=0, second=0, microsecond=0)
-        cutoff_label = f"{cutoff_dt.strftime('%a %d %b, 4:00 PM')} to {end_dt.strftime('%a %d %b, 9:00 AM IST')}"
-    else:
-        cutoff_dt = (ist_now - timedelta(days=1)).replace(hour=16, minute=0, second=0, microsecond=0)
-        end_dt = None
-        cutoff_label = cutoff_dt.strftime("%d %b, 4:00 PM IST")
-
-    order_pattern = re.compile(
-        r"\b(work\s+orders?|orders?|epc\s+contracts?|contracts?|bagged|bags|wins|won|secures|secured|loa|letter\s+of\s+award|awarded|project\s+worth)\b",
-        flags=re.I,
-    )
-    exclude_pattern = re.compile(
-        r"\b(derivative\s+contracts?|currency\s+derivatives?|futures?\s+contracts?|options?\s+contracts?|sebi\s+nod|exposure\s+limits?|offload|stake\s+sale|pledges?|mps\s+norms?)\b",
-        flags=re.I,
-    )
-
-    order_posts = []
-    seen_urls = set()
-
-    for rp in (recent_posts or []):
-        title = str(rp.get("title") or "").strip()
-        url = str(rp.get("url") or "").strip()
-        iso_raw = str(rp.get("iso_date") or "").strip()
-        if not title or not url or not iso_raw:
-            continue
-        if not order_pattern.search(title) or exclude_pattern.search(title):
-            continue
         try:
-            post_dt = datetime.fromisoformat(iso_raw.replace("Z", "+00:00"))
-            if post_dt.tzinfo is None:
-                post_dt = post_dt.replace(tzinfo=IST_TZ)
-            else:
-                post_dt = post_dt.astimezone(IST_TZ)
+            head_sha, base_tree_sha = self._resolve_branch_head_and_tree()
 
-            in_window = (cutoff_dt <= post_dt <= end_dt) if end_dt is not None else (post_dt >= cutoff_dt)
-            if in_window:
-                if url.startswith("/"):
-                    url = f"{BLOG_BASE_URL}{url}"
-                norm_url = url.rstrip("/").lower()
-                if norm_url in seen_urls:
-                    continue
-                seen_urls.add(norm_url)
-                order_posts.append({
-                    "title": title,
-                    "url": url,
-                    "langs": rp.get("langs") if isinstance(rp.get("langs"), dict) else {},
-                    "published_time": post_dt.strftime("%d %b, %I:%M %p IST"),
+            tree_items = []
+            blobs_url = f"{self.repo_api}/git/blobs"
+            for rel_path, raw_bytes in files_map.items():
+                blob_resp = requests.post(
+                    blobs_url,
+                    headers=self.headers,
+                    json={
+                        "content": base64.b64encode(raw_bytes).decode("ascii"),
+                        "encoding": "base64",
+                    },
+                    timeout=30,
+                )
+                blob_resp.raise_for_status()
+                tree_items.append({
+                    "path": rel_path.lstrip("/"),
+                    "mode": "100644",
+                    "type": "blob",
+                    "sha": blob_resp.json()["sha"],
                 })
-        except Exception:
-            continue
-        if max_count is not None and len(order_posts) >= max_count:
-            break
 
-    log.info("✅ Found %d order posts for window (%s).", len(order_posts), cutoff_label)
-    return order_posts, cutoff_label
-
-
-def get_official_bse_announcements():
-    announcements = []
-    ist_now = get_ist_now()
-    today_str = ist_now.strftime("%Y%m%d")
-    prev_str = (ist_now - timedelta(days=1)).strftime("%Y%m%d")
-    url = f"https://api.bseindia.com/BseIndiaAPI/api/AnnSubCategoryGetData/w?pageno=1&strCat=-1&strPrevDate={prev_str}&strScrip=&strSearch=P&strToDate={today_str}&strType=C&subcategory=-1"
-    skip_words = ("nav as on", "loss of share", "trading window", "regulation 74(5)", "duplicate share", "municipal corporation", "iepf", "unclaimed dividend", "re-lodgement", "relodgement", "change of address")
-    try:
-        res = c_requests.get(url, headers=BSE_HEADERS, impersonate="chrome120", timeout=12)
-        if res.status_code == 200:
-            for item in (res.json() or {}).get("Table", [])[:25]:
-                comp_name = str(item.get("SLONGNAME") or "").strip()
-                heading = str(item.get("NEWSSUB") or item.get("HEADLINE") or "").strip()
-                if not comp_name or not heading or any(sw in (comp_name + " " + heading).lower() for sw in skip_words):
-                    continue
-                announcements.append({"company": clean_md(comp_name), "heading": clean_md(heading)})
-                if len(announcements) >= 6:
-                    break
-    except Exception as e:
-        log.warning("Official BSE Announcements Warning: %s", e)
-    return announcements
-
-
-def get_official_bse_results_calendar():
-    ist_now = get_ist_now()
-    today_ymd = ist_now.strftime("%Y%m%d")
-    today_formats = [ist_now.strftime("%d %b %Y").lower(), f"{ist_now.day} {ist_now.strftime('%b %Y')}".lower(), ist_now.strftime("%d-%b-%Y").lower(), ist_now.strftime("%Y-%m-%d").lower()]
-    upcoming_today = []
-    for bse_api in [f"https://api.bseindia.com/BseIndiaAPI/api/ForthResults/w?scripcode=&fromdate={today_ymd}&todate={today_ymd}", "https://api.bseindia.com/BseIndiaAPI/api/ForthResults/w"]:
-        try:
-            res = c_requests.get(bse_api, headers=BSE_HEADERS, impersonate="chrome120", timeout=12)
-            if res.status_code == 200:
-                data = res.json()
-                if isinstance(data, str):
-                    data = json.loads(data)
-                rows = data if isinstance(data, list) else (data.get("Table", []) if isinstance(data, dict) else [])
-                for item in rows:
-                    if not isinstance(item, dict):
-                        continue
-                    r_date = str(item.get("meeting_date") or item.get("Result_Date") or item.get("fld_Date") or "").strip().lower()
-                    c_name = str(item.get("short_name") or item.get("Long_Name") or item.get("CompanyName") or "").strip()
-                    if c_name and (any(fmt in r_date for fmt in today_formats) or "fromdate=" in bse_api):
-                        clean_c = clean_md(c_name)
-                        if clean_c not in upcoming_today:
-                            upcoming_today.append(clean_c)
-                if upcoming_today:
-                    break
-        except Exception as e:
-            log.warning("Official BSE ForthResults Warning: %s", e)
-    return upcoming_today
-
-
-# ==========================================
-# 7. AI CALLER & 5-LANGUAGE PER-LANGUAGE 200/200 AUDIT GATE
-# ==========================================
-def _invoke_gemini_once(active_key, model_name, prompt_text, temperature):
-    if genai_new is not None and genai_types is not None:
-        client = genai_new.Client(api_key=active_key)
-        resp = client.models.generate_content(
-            model=model_name, contents=prompt_text,
-            config=genai_types.GenerateContentConfig(response_mime_type="application/json", temperature=temperature),
-        )
-        return getattr(resp, "text", None)
-    if genai_legacy is not None:
-        genai_legacy.configure(api_key=active_key)
-        model = genai_legacy.GenerativeModel(model_name, generation_config={"temperature": temperature, "response_mime_type": "application/json"})
-        return getattr(model.generate_content(prompt_text), "text", None)
-    raise RuntimeError("Neither google-genai nor google-generativeai is installed.")
-
-
-def call_ai_json(prompt_text, temperature=0.25):
-    est_tokens = max(3000, int(len(prompt_text) / 3.5))
-    if GEMINI_API_KEYS:
-        if not GEMINI_LIMITER.wait_and_record():
-            raise DailyGeminiQuotaExhausted(f"Daily Gemini limit ({GEMINI_MAX_PER_DAY}/day) reached.")
-        gemini_models = list(dict.fromkeys([m for m in [GEMINI_MODEL, "gemini-3.5-flash-lite"] if m]))
-        for attempt_round in range(2):
-            for _ in range(len(GEMINI_ROTATOR.keys)):
-                key_idx, active_key = GEMINI_ROTATOR.acquire_key(estimated_tokens=est_tokens)
-                if not active_key:
-                    break
-                key_error = False
-                for m_name in gemini_models:
-                    try:
-                        txt = _invoke_gemini_once(active_key, m_name, prompt_text, temperature)
-                        if txt:
-                            return txt
-                    except Exception as exc:
-                        err_str = str(exc).lower()
-                        log.warning("Gemini error (%s): %s", m_name, str(exc)[:140])
-                        if any(w in err_str for w in ("429", "quota", "rate", "depleted", "exhausted", "invalid", "400", "403")):
-                            GEMINI_ROTATOR.mark_key_rate_limited(key_idx, str(exc), 45.0)
-                            key_error = True
-                            break
-                if not key_error:
-                    break
-            if attempt_round == 0:
-                time.sleep(10)
-
-    if OpenAI is not None and OPENROUTER_KEYS:
-        for _ in range(len(OPENROUTER_ROTATOR.keys)):
-            or_idx, or_key = OPENROUTER_ROTATOR.acquire_key(estimated_tokens=est_tokens)
-            if not or_key:
-                break
-            for or_model in ["google/gemini-2.5-flash", "google/gemma-3-27b-it:free"]:
-                try:
-                    client = OpenAI(base_url="https://openrouter.ai/api/v1", api_key=or_key)
-                    completion = client.chat.completions.create(model=or_model, messages=[{"role": "user", "content": prompt_text}], temperature=temperature, max_tokens=4096)
-                    txt = completion.choices[0].message.content
-                    if txt and "{" in txt:
-                        return txt
-                except Exception as exc:
-                    OPENROUTER_ROTATOR.mark_key_rate_limited(or_idx, str(exc), 60.0)
-                    break
-    return None
-
-
-def parse_json_safely(raw_text):
-    if not raw_text:
-        return None
-    s = re.sub(r"^```json\s*|\s*```$", "", raw_text.strip(), flags=re.I).strip()
-    m = re.search(r"\{.*\}", s, flags=re.DOTALL)
-    if not m:
-        return None
-    try:
-        return json.loads(m.group(0))
-    except Exception:
-        return None
-
-
-def script_stats(text, unicode_range):
-    plain = strip_html(text)
-    target_chars = len(re.findall(f"[{unicode_range}]", plain))
-    latin_chars = len(re.findall(r"[A-Za-z]", plain))
-    total = target_chars + latin_chars
-    return target_chars, (target_chars / total if total > 0 else 0.0)
-
-
-def check_cross_script_contamination(text, lang_code):
-    plain = strip_html(text)
-    lang_name = LANG_UI[lang_code]["name"]
-    errs = []
-    if ARABIC_URDU_RE.search(plain):
-        errs.append(f"{lang_name} text contains Arabic/Urdu characters ({''.join(ARABIC_URDU_RE.findall(plain)[:5])}).")
-    if UNSUPPORTED_SCRIPT_RE.search(plain):
-        errs.append(f"{lang_name} text contains unsupported foreign script characters.")
-    if lang_code == "en":
-        for other_c, rng in SCRIPT_RANGES.items():
-            hits = re.findall(f"[{rng}]+", plain)
-            if hits:
-                errs.append(f"English text contains non-English ({other_c}) characters: {hits[:4]}.")
-    else:
-        for other_c, rng in SCRIPT_RANGES.items():
-            if other_c == lang_code:
-                continue
-            hits = re.findall(f"[{rng}]+", plain)
-            if hits:
-                errs.append(f"{lang_name} text leaked {LANG_UI[other_c]['name']} script words: {hits[:5]}.")
-    return errs
-
-
-def flatten_pack(pack):
-    parts = [str(pack.get("seo_title", "")), str(pack.get("meta_description", "")), str(pack.get("lead", ""))]
-    parts.extend(str(x) for x in (pack.get("highlights") or []))
-    parts.extend(str(x) for x in (pack.get("hooks") or []))
-    for sec in (pack.get("sections") or []):
-        parts.append(str(sec.get("heading", "")))
-        parts.append(str(sec.get("body", "")))
-    for fq in (pack.get("faqs") or []):
-        parts.append(str(fq.get("q", "")))
-        parts.append(str(fq.get("a", "")))
-    return " ".join(parts)
-
-
-def run_hard_python_gate_en(en_bundle):
-    failures = []
-    pack = en_bundle.get("en_pack") or {}
-    seo_t = str(en_bundle.get("seo_title", "")).strip()
-    meta_d = " ".join(str(en_bundle.get("meta_description") or "").split()).strip()
-
-    if len(seo_t) < 40 or len(seo_t) > 80:
-        failures.append(f"seo_title length ({len(seo_t)}) must be 44-76 chars for Google Discover/News CTR.")
-    if len(meta_d) < 110 or len(meta_d) > 155 or meta_d[-1] not in ".!?":
-        failures.append(f"meta_description ({len(meta_d)} chars) must be a complete 115-152 char sentence ending with a period.")
-
-    flat = flatten_pack({**pack, "seo_title": seo_t, "meta_description": meta_d})
-    en_words = len(re.findall(r"[A-Za-z0-9]+", flat))
-    if en_words < MIN_ENGLISH_WORDS:
-        failures.append(f"English report too short ({en_words} words; minimum {MIN_ENGLISH_WORDS} required).")
-
-    if len(pack.get("highlights") or []) < 4 or len(pack.get("hooks") or []) < 4:
-        failures.append("English highlights and hooks must each have 4 crisp factual points.")
-    if len(pack.get("sections") or []) < 3:
-        failures.append("English pack must have 3 distinct, non-repetitive sections.")
-    if len(pack.get("faqs") or []) < 3:
-        failures.append("English pack must have 3 complete FAQs.")
-
-    failures.extend(check_cross_script_contamination(flat, "en"))
-    if "**" in flat or "##" in flat:
-        failures.append("Raw markdown (** or ##) found in English report.")
-    banned = [p for p in BANNED_AI_AND_POLICY_PHRASES if p in flat.lower()]
-    if banned:
-        failures.append(f"AI clichés or policy-violating phrases found in English: {banned}.")
-
-    return (100 if not failures else max(0, 100 - len(failures) * 15)), failures
-
-
-def run_hard_python_gate_native(lang_pack, lang_code):
-    failures = []
-    rng = SCRIPT_RANGES[lang_code]
-    lname = LANG_UI[lang_code]["name"]
-
-    seo_t = str(lang_pack.get("seo_title") or "").strip()
-    meta_d = str(lang_pack.get("meta_description") or "").strip()
-    t_c, t_r = script_stats(seo_t, rng)
-    if len(seo_t) < 25 or len(seo_t) > 105 or t_c < 10 or t_r < 0.35:
-        failures.append(f"{lname} seo_title must be 30-95 chars and written naturally in {lname} script.")
-
-    m_c, m_r = script_stats(meta_d, rng)
-    if len(meta_d) < 75 or len(meta_d) > 165 or m_c < 25 or m_r < 0.45:
-        failures.append(f"{lname} meta_description ({len(meta_d)} chars) must be a complete 90-152 char sentence in {lname} script.")
-
-    lead_c, lead_r = script_stats(lang_pack.get("lead", ""), rng)
-    if lead_c < 30 or lead_r < 0.40:
-        failures.append(f"{lname} lead must be written naturally in {lname} script.")
-
-    if len(lang_pack.get("highlights") or []) < 4 or len(lang_pack.get("hooks") or []) < 4:
-        failures.append(f"{lname} highlights and hooks must each have 4 crisp points.")
-
-    secs = lang_pack.get("sections") or []
-    if len(secs) < 3:
-        failures.append(f"{lname} pack must have 3 complete sections.")
-    for idx, sec in enumerate(secs, 1):
-        hc, hr = script_stats(sec.get("heading", ""), rng)
-        if hc < 6 or hr < 0.35:
-            failures.append(f"{lname} section #{idx} heading must be in {lname} script.")
-        bc, br = script_stats(sec.get("body", ""), rng)
-        if bc < 100 or br < 0.45:
-            failures.append(f"{lname} section #{idx} body is too short or leaked into English.")
-
-    faqs = lang_pack.get("faqs") or []
-    if len(faqs) < 3:
-        failures.append(f"{lname} pack must have 3 FAQs.")
-    for idx, fq in enumerate(faqs, 1):
-        fc, fr = script_stats(f"{fq.get('q', '')} {fq.get('a', '')}", rng)
-        if fc < 18 or fr < 0.40:
-            failures.append(f"{lname} FAQ #{idx} must be fully in {lname} script.")
-
-    flat = flatten_pack(lang_pack)
-    all_c, all_r = script_stats(flat, rng)
-    if all_c < 850 or all_r < 0.50:
-        failures.append(f"{lname} full report too short or too much English (chars={all_c}, ratio={all_r:.2f}).")
-
-    failures.extend(check_cross_script_contamination(flat, lang_code))
-    if "**" in flat or "##" in flat:
-        failures.append(f"Raw markdown (** or ##) found in {lname} report.")
-    banned = [p for p in BANNED_AI_AND_POLICY_PHRASES if p in flat.lower()]
-    if banned:
-        failures.append(f"Banned AI/policy phrases found in {lname}: {banned}.")
-
-    return (100 if not failures else max(0, 100 - len(failures) * 15)), failures
-
-
-def step1_draft_english_report(topic_label, context_data, today_str, cutoff_label, dynamic_angle):
-    prompt = f"""
-You are a veteran Mumbai stock-market journalist writing the crisp morning intraday desk briefing for Mint / Business Standard.
-Write ONE 100% HUMAN-WRITTEN, original Intraday Technical & Multi-Segment Pivot Data report for {today_str}.
-
-ASSIGNED MORNING DESK ANGLE (FOLLOW THIS SO TODAY'S REPORT READS FRESH & HUMAN):
-{dynamic_angle}
-
-COVERAGE REQUIREMENTS:
-1. Nifty 50 & Bank Nifty live levels and Previous-Day Standard Pivot Zones (S1, PP, R1).
-2. NSE 9:00-9:15 AM Pre-Open High Buying Demand stocks (if present; note "Buyers Only" where sell_qty is 0).
-3. Stocks in Focus with major orders announced during the off-market window ({cutoff_label}) (educational watchlist only).
-4. Active Large Cap, Mid Cap & Small Cap NSE movers.
-
-HUMAN JOURNALISM & SEBI RULES:
-- Use active, plain Indian business English — crisp 2-3 sentence paragraphs (avoid stiff AI words like "delve into", "testament to", "all eyes are on", "market participants tracking the counter", "remains to be seen", "in conclusion").
-- Zero buy/sell tips, zero trading verdict, zero price targets, zero guaranteed profit claims, zero markdown (** or ##).
-- Write "a ₹472 crore order" or "a Rs 472 crore order" — NEVER "an Rs".
-- Match EVERY single number 100% with the verified NSE/BSE data below. Total English words: 520-660 words.
-
-VERIFIED LIVE NSE/BSE DATA ({topic_label}):
-{json.dumps(context_data, ensure_ascii=False)}
-
-Return ONLY valid JSON:
-{{
-  "seo_title": "Crisp 48-74 char factual Google Discover/News headline for {today_str} starting with Nifty 50, Bank Nifty",
-  "meta_description": "Complete 120-148 char English sentence summarizing Nifty 50, Bank Nifty pivot levels and stocks in focus, ending with a period.",
-  "thumb_headline": "Crisp 3-6 word factual English headline for thumbnail",
-  "thumb_badge": "INTRADAY PIVOTS",
-  "en_pack": {{
-    "lead": "55-75 word crisp newsroom lead covering Nifty 50, Bank Nifty, Pre-Open demand, and off-market order stocks.",
-    "highlights": ["Fact-rich highlight 1", "Highlight 2", "Highlight 3", "Highlight 4"],
-    "hooks": ["Actionable data checkpoint 1", "Checkpoint 2", "Checkpoint 3", "Checkpoint 4"],
-    "sections": [
-      {{"heading": "Fresh Story-Specific Heading for Nifty 50 & Bank Nifty Pivots ({today_str})", "body": "130-165 words in crisp 2-3 sentence paragraphs (use \\n\\n between paragraphs)."}},
-      {{"heading": "Fresh Story-Specific Heading for Pre-Open Demand & After-Hours Orders", "body": "140-175 words in crisp 2-3 sentence paragraphs (use \\n\\n between paragraphs)."}},
-      {{"heading": "Fresh Story-Specific Heading for Large, Mid & Small Cap Active Movers", "body": "130-165 words in crisp 2-3 sentence paragraphs (use \\n\\n between paragraphs)."}}
-    ],
-    "faqs": [
-      {{"q": "What are the key Nifty 50 and Bank Nifty pivot levels for {today_str}?", "a": "Direct 2-sentence factual answer."}},
-      {{"q": "Which stocks saw strong buying demand in today's NSE pre-open session?", "a": "Direct 2-sentence factual answer."}},
-      {{"q": "Which order-win stocks announced during ({cutoff_label}) are in focus today?", "a": "Direct 2-sentence factual answer."}}
-    ]
-  }}
-}}
-"""
-    raw = parse_json_safely(call_ai_json(prompt, temperature=0.38))
-    return clean_grammar_typos(enforce_english_digits(raw), lang_hint="en") if raw else None
-
-
-def audit_and_fix_english_report(en_bundle, context_data, py_failures):
-    alerts = "CRITICAL PYTHON GATE ERRORS TO FIX 100%:\n- " + "\n- ".join(py_failures) if py_failures else "Python Gate passed 100/100! Now do a ruthless Chief Editor & Human-Voice audit — remove any AI-sounding phrasing, verify every number against NSE/BSE data, and keep tone sharp and SEBI-neutral."
-    prompt = f"""
-You are the Ruthless Chief Editor of 'Market Munafa'. Audit and polish this English Intraday report JSON against the Verified Live NSE/BSE Data.
-{alerts}
-Give `"editor_score": 100` AND `"issues_found": []` ONLY when every number, grammar rule (never "an Rs"), human newsroom tone, and SEBI neutrality is 100% flawless.
-Return ONLY valid JSON containing all keys of the input object PLUS `"editor_score"` (int 0-100) and `"issues_found"` (list).
-
-VERIFIED DATA: {json.dumps(context_data, ensure_ascii=False)}
-CURRENT ENGLISH BUNDLE: {json.dumps(en_bundle, ensure_ascii=False)}
-"""
-    raw = parse_json_safely(call_ai_json(prompt, temperature=0.12))
-    return clean_grammar_typos(enforce_english_digits(raw), lang_hint="en") if raw else None
-
-
-def _get_native_intraday_rules(lang_code):
-    if lang_code == "gu":
-        return (
-            "Divya Bhaskar Business / Gujarat Samachar Business",
-            "- PURE GUJARATI SCRIPT ONLY: ZERO Hindi (`कि`), Urdu/Arabic, Tamil, or Telugu characters.\n"
-            "- Write warm, crisp everyday Gujarati used by Gujarati stock-market readers today — ZERO literal word-for-word translation.\n"
-            "- Use natural terms: `શેરબજારમાં` (NOT `બૌર્સીસ`), `પ્રાજ ઇન્ડસ્ટ્રીઝ`, `સાંજે 4:00 વાગ્યા પછી`, `કરોડ`, `લાખ`."
-        )
-    if lang_code == "hi":
-        return (
-            "Economic Times Hindi / Mint Hindi",
-            "- PURE HINDI DEVANAGARI SCRIPT ONLY: ZERO Gujarati, Urdu/Arabic, Tamil, or Telugu characters.\n"
-            "- Write crisp contemporary Hindi financial journalism — ZERO literal translation.\n"
-            "- Use `शाम 4:00 बजे IST` (NEVER `दोपहर 4:00 PM`), `ऑर्डर` (NEVER `बाजार आदेश`), `करोड़`, `लाख`, accurate gender/verb agreement."
-        )
-    if lang_code == "ta":
-        return (
-            "Dinamalar Business / Dinamani / Vikatan Business (contemporary Tamil)",
-            "- PURE TAMIL SCRIPT ONLY: ZERO Hindi, Gujarati, Telugu, or Urdu/Arabic characters.\n"
-            "- Write natural, crisp modern Tamil spoken by Chennai stock-market investors — avoid archaic bookish Tamil or robotic translation.\n"
-            "- Use contemporary terms: `பங்குச்சந்தை`, `ஆர்டர்`, `கோடி`, `லட்சம்`, `ஆதரவு (S1)`, `எதிர்ப்பு (R1)`."
-        )
-    return (
-        "Eenadu Business / Sakshi Business (contemporary Telugu)",
-        "- PURE TELUGU SCRIPT ONLY: ZERO Hindi, Gujarati, Tamil, or Urdu/Arabic characters.\n"
-        "- Write crisp, natural modern Telugu used by Hyderabad stock-market readers — avoid robotic literal translation.\n"
-        "- Use contemporary terms: `స్టాక్ మార్కెట్`, `ఆర్డర్`, `కోట్లు`, `లక్షలు`, `సపోర్ట్ (S1)`, `రెసిస్టెన్స్ (R1)`."
-    )
-
-
-def write_native_intraday_pack(en_bundle, lang_code):
-    lname = LANG_UI[lang_code]["name"]
-    style, rules = _get_native_intraday_rules(lang_code)
-    extra_tg = ',\n  "gujarati_telegram_note": "2 crisp neutral Gujarati sentences summarizing Nifty 50, Bank Nifty, Pre-Open buying & order stocks"' if lang_code == "gu" else ""
-
-    prompt = f"""
-You are a veteran native {lname} stock-market journalist writing in the authentic human style of {style}.
-Rewrite the verified English Intraday report below into 100% fluent, human-written {lname}.
-
-ZERO-ERROR RULES:
-1. WRITE EVERY SINGLE FIELD (`seo_title`, `meta_description`, `lead`, `highlights`, `hooks`, EVERY section `heading` & `body`, and EVERY FAQ `q` & `a`) IN PURE {lname.upper()} SCRIPT.
-2. SOUND 100% HUMAN: Express every insight naturally like a native {lname} business desk editor. Keep paragraphs short (use \\n\\n between paragraphs in section `body`).
-{rules}
-3. Keep ALL numbers in English digits (`0-9`) and stock/index names & technical symbols (`Nifty 50`, `Bank Nifty`, `NSE`, `BSE`, `Pivot`, `PP`, `S1`, `R1`, `CMP`, `IEP`) in English.
-4. Zero buy/sell tips, zero price targets, zero markdown (`**` or `##`).
-
-VERIFIED ENGLISH MASTER REPORT:
-{json.dumps({"seo_title": en_bundle["seo_title"], "meta_description": en_bundle["meta_description"], "en_pack": en_bundle["en_pack"]}, ensure_ascii=False)}
-
-Return ONLY valid JSON:
-{{
-  "pack": {{
-    "seo_title": "Crisp high-CTR {lname} Google News headline (35-88 chars) with Nifty 50 & Bank Nifty",
-    "meta_description": "Complete 95-148 char {lname} meta description sentence for Google Search",
-    "lead": "Natural {lname} news lead",
-    "highlights": ["H1", "H2", "H3", "H4"],
-    "hooks": ["P1", "P2", "P3", "P4"],
-    "sections": [
-      {{"heading": "Natural {lname} Heading 1", "body": "Full crisp section (use \\n\\n between paragraphs)"}},
-      {{"heading": "Natural {lname} Heading 2", "body": "Full crisp section (use \\n\\n between paragraphs)"}},
-      {{"heading": "Natural {lname} Heading 3", "body": "Full crisp section (use \\n\\n between paragraphs)"}}
-    ],
-    "faqs": [
-      {{"q": "Natural {lname} Q1?", "a": "A1"}},
-      {{"q": "Natural {lname} Q2?", "a": "A2"}},
-      {{"q": "Natural {lname} Q3?", "a": "A3"}}
-    ]
-  }}{extra_tg}
-}}
-"""
-    raw = parse_json_safely(call_ai_json(prompt, temperature=0.32))
-    return clean_grammar_typos(enforce_english_digits(raw), lang_hint=lang_code) if raw else None
-
-
-def audit_and_fix_native_pack(pack_obj, lang_code, en_bundle, py_failures):
-    lname = LANG_UI[lang_code]["name"]
-    style, rules = _get_native_intraday_rules(lang_code)
-    alerts = "CRITICAL ERRORS TO FIX 100%:\n- " + "\n- ".join(py_failures) if py_failures else f"Python Gate passed 100/100! Now do a ruthless native {lname} Chief Editor check ({style}) — eliminate any machine-translated feel, grammar slips, or mixed scripts."
-
-    prompt = f"""
-You are the Ruthless Native {lname} Chief Editor of 'Market Munafa'.
-Audit and polish this {lname} Intraday report JSON so it reads 100% HUMAN-WRITTEN and matches every number in the Verified English Master.
-{alerts}
-{rules}
-Give `"editor_score": 100` AND `"issues_found": []` ONLY when ZERO errors and ZERO unnatural lines remain.
-Return ONLY valid JSON containing all keys of `pack` PLUS `"editor_score"` (int 0-100) and `"issues_found"` (list).
-
-VERIFIED ENGLISH NUMBERS REFERENCE:
-{json.dumps({"seo_title": en_bundle["seo_title"], "lead": en_bundle["en_pack"].get("lead")}, ensure_ascii=False)}
-
-CURRENT {lname.upper()} PACK:
-{json.dumps(pack_obj, ensure_ascii=False)}
-"""
-    raw = parse_json_safely(call_ai_json(prompt, temperature=0.12))
-    return clean_grammar_typos(enforce_english_digits(raw), lang_hint=lang_code) if raw else None
-
-
-def generate_and_verify_5_languages(topic_label, context_data, today_str, cutoff_label, dynamic_angle):
-    # 1. અંગ્રેજી માસ્ટર 200/200
-    log.info("✍️ [EN] Drafting human-first English Intraday report...")
-    en_bundle = step1_draft_english_report(topic_label, context_data, today_str, cutoff_label, dynamic_angle)
-    if not en_bundle or not en_bundle.get("en_pack"):
-        return None
-    time.sleep(1.2)
-
-    verified_en = None
-    for rnd in range(1, MAX_AUDIT_FIX_ROUNDS + 1):
-        _, pre_fails = run_hard_python_gate_en(en_bundle)
-        audited = audit_and_fix_english_report(en_bundle, context_data, pre_fails)
-        if not audited:
-            time.sleep(2)
-            continue
-        ed_score = int(audited.get("editor_score", 0))
-        ed_issues = [str(x).strip() for x in (audited.get("issues_found") or []) if str(x).strip()]
-        post_py, post_fails = run_hard_python_gate_en(audited)
-        log.info("📊 [EN] Round %d/%d -> Py: %d/100 + Ed: %d/100 = %d/200", rnd, MAX_AUDIT_FIX_ROUNDS, post_py, ed_score, post_py + ed_score)
-        if (post_py + ed_score) >= REQUIRED_TOTAL_SCORE and post_py == 100 and ed_score == 100 and not post_fails and not ed_issues:
-            verified_en = {k: v for k, v in audited.items() if k not in ("editor_score", "issues_found")}
-            break
-        en_bundle = {k: v for k, v in audited.items() if k not in ("editor_score", "issues_found")}
-        time.sleep(1.5)
-
-    if not verified_en:
-        log.warning("❌ [EN] Failed strict 200/200 quality gate.")
-        return None
-
-    # 2. દરેક ભારતીય ભાષા (GU, HI, TA, TE) અલગ-અલગ 200/200
-    lang_packs = {
-        "en": {
-            "seo_title": verified_en["seo_title"],
-            "meta_description": verified_en["meta_description"],
-            **verified_en["en_pack"],
-        }
-    }
-    gu_tg_note = ""
-
-    for lc in ACTIVE_LANGS:
-        if lc == "en":
-            continue
-        log.info("✍️ [%s] Writing native %s Intraday report...", lc.upper(), LANG_UI[lc]["name"])
-        res = write_native_intraday_pack(verified_en, lc)
-        if not res or not res.get("pack"):
-            log.warning("❌ [%s] Draft generation failed.", lc.upper())
-            return None
-        if lc == "gu":
-            gu_tg_note = str(res.get("gujarati_telegram_note") or "").strip()
-
-        cur_pack = res["pack"]
-        time.sleep(1.2)
-        verified_native = None
-        for rnd in range(1, MAX_AUDIT_FIX_ROUNDS + 1):
-            _, pre_fails = run_hard_python_gate_native(cur_pack, lc)
-            audited = audit_and_fix_native_pack(cur_pack, lc, verified_en, pre_fails)
-            if not audited:
-                time.sleep(2)
-                continue
-            ed_score = int(audited.get("editor_score", 0))
-            ed_issues = [str(x).strip() for x in (audited.get("issues_found") or []) if str(x).strip()]
-            post_py, post_fails = run_hard_python_gate_native(audited, lc)
-            log.info("📊 [%s] Round %d/%d -> Py: %d/100 + Ed: %d/100 = %d/200", lc.upper(), rnd, MAX_AUDIT_FIX_ROUNDS, post_py, ed_score, post_py + ed_score)
-            if (post_py + ed_score) >= REQUIRED_TOTAL_SCORE and post_py == 100 and ed_score == 100 and not post_fails and not ed_issues:
-                verified_native = {k: v for k, v in audited.items() if k not in ("editor_score", "issues_found")}
-                break
-            cur_pack = {k: v for k, v in audited.items() if k not in ("editor_score", "issues_found")}
-            time.sleep(1.5)
-
-        if not verified_native:
-            log.warning("❌ [%s] Failed strict 200/200 quality gate.", lc.upper())
-            return None
-        lang_packs[lc] = verified_native
-
-    return {
-        "seo_title": verified_en["seo_title"],
-        "meta_description": verified_en["meta_description"],
-        "thumb_headline": verified_en.get("thumb_headline", "KEY INTRADAY PIVOT LEVELS"),
-        "thumb_badge": verified_en.get("thumb_badge", "INTRADAY PIVOTS"),
-        "gujarati_telegram_note": gu_tg_note,
-        "lang_packs": lang_packs,
-    }
-
-
-# ==========================================
-# 8. LOCALIZED STANDALONE HTML BUILDERS (5 LANGUAGES)
-# ==========================================
-def build_localized_category_table_html(cat_title, cat_desc, stocks_list, th_cols):
-    if not stocks_list:
-        return ""
-    rows = ""
-    for s in stocks_list:
-        sign = "+" if not str(s["pChange"]).startswith("-") else ""
-        col = "#b91c1c" if str(s["pChange"]).startswith("-") else "#0f766e"
-        lv = s["levels"]
-        rows += f"""
-        <tr style="border-bottom: 1px solid #e2e8f0;">
-          <td style="padding: 9px 6px; font-weight: 700; color: #0f172a; text-align: left; white-space: nowrap;">{html.escape(s['name'])}</td>
-          <td style="padding: 9px 6px; text-align: right; font-weight: 600; white-space: nowrap;">{html.escape(s['price'])}</td>
-          <td style="padding: 9px 6px; text-align: right; font-weight: 700; color: {col}; white-space: nowrap;">{sign}{html.escape(s['pChange'])}%</td>
-          <td style="padding: 9px 6px; text-align: right; color: #b91c1c; white-space: nowrap;">{html.escape(lv['s1'])}</td>
-          <td style="padding: 9px 6px; text-align: right; color: #334155; font-weight: 600; white-space: nowrap;">{html.escape(lv['pp'])}</td>
-          <td style="padding: 9px 6px; text-align: right; color: #0f766e; font-weight: 700; white-space: nowrap;">{html.escape(lv['r1'])}</td>
-        </tr>
-        """
-    return f"""
-    <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 15px; margin-bottom: 20px; box-sizing: border-box;">
-      <h3 style="margin: 0 0 4px 0; font-size: 17px; color: #0f172a;">{html.escape(cat_title)}</h3>
-      <p style="margin: 0 0 10px 0; font-size: 13.5px; color: #475569;">{html.escape(cat_desc)}</p>
-      <div style="width: 100%; overflow-x: auto;">
-        <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
-          <thead>
-            <tr style="background: #f8fafc; border-bottom: 2px solid #cbd5e1; color: #0f172a;">
-              <th style="padding: 8px 6px; text-align: left;">{html.escape(th_cols[0])}</th>
-              <th style="padding: 8px 6px; text-align: right;">{html.escape(th_cols[1])}</th>
-              <th style="padding: 8px 6px; text-align: right;">{html.escape(th_cols[2])}</th>
-              <th style="padding: 8px 6px; text-align: right;">{html.escape(th_cols[3])}</th>
-              <th style="padding: 8px 6px; text-align: right;">{html.escape(th_cols[4])}</th>
-              <th style="padding: 8px 6px; text-align: right;">{html.escape(th_cols[5])}</th>
-            </tr>
-          </thead>
-          <tbody>{rows}</tbody>
-        </table>
-      </div>
-    </div>
-    """
-
-
-def build_localized_middle_data_html(lang_code, index_pulse, preopen_buying, after_hours_orders, categorized, upcoming_today, today_str, cutoff_label, is_monday):
-    ui = LANG_UI[lang_code]
-
-    # 1. Index Pivot Table
-    idx_rows = "".join(
-        f"<tr style='border-bottom:1px solid #e2e8f0;'><td style='padding:9px 6px;font-weight:700;color:#0f172a;'>{html.escape(ip['name'])}</td>"
-        f"<td style='padding:9px 6px;text-align:right;font-weight:600;'>{html.escape(ip['level'])}</td>"
-        f"<td style='padding:9px 6px;text-align:right;color:{'#b91c1c' if ip['diff_num'] < 0 else '#0f766e'};font-weight:700;'>{html.escape(ip['change'])}</td>"
-        f"<td style='padding:9px 6px;text-align:right;color:#b91c1c;'>{html.escape(ip['support'])}</td>"
-        f"<td style='padding:9px 6px;text-align:right;color:#334155;font-weight:600;'>{html.escape(ip['pivot'])}</td>"
-        f"<td style='padding:9px 6px;text-align:right;color:#0f766e;font-weight:700;'>{html.escape(ip['resistance'])}</td></tr>"
-        for ip in index_pulse
-    )
-    thi = ui["th_idx"]
-    idx_block = f"""
-    <div style="background:#ffffff; border:1px solid #cbd5e1; border-radius:10px; padding:15px; margin-bottom:22px; overflow-x:auto;">
-      <h2 style="margin:0 0 10px 0; font-size:18px; color:#0f172a; border-left:4px solid #1d4ed8; padding-left:10px;">{html.escape(ui['idx_title'])} ({html.escape(today_str)})</h2>
-      <table style="width:100%; border-collapse:collapse; font-size:13px;">
-        <thead><tr style="background:#f8fafc; border-bottom:2px solid #cbd5e1;"><th style="padding:8px 6px; text-align:left;">{html.escape(thi[0])}</th><th style="padding:8px 6px; text-align:right;">{html.escape(thi[1])}</th><th style="padding:8px 6px; text-align:right;">{html.escape(thi[2])}</th><th style="padding:8px 6px; text-align:right;">{html.escape(thi[3])}</th><th style="padding:8px 6px; text-align:right;">{html.escape(thi[4])}</th><th style="padding:8px 6px; text-align:right;">{html.escape(thi[5])}</th></tr></thead>
-        <tbody>{idx_rows}</tbody>
-      </table>
-    </div>
-    """ if idx_rows else ""
-
-    # 2. Pre-Open High Buying Table
-    preopen_block = ""
-    if preopen_buying:
-        thp = ui["th_po"]
-        po_rows = "".join(
-            f"<tr style='border-bottom:1px solid #e2e8f0;'><td style='padding:8px 6px;font-weight:700;color:#0f172a;'>{html.escape(p['symbol'])}</td>"
-            f"<td style='padding:8px 6px;text-align:right;font-weight:600;'>{html.escape(p['price'])}</td>"
-            f"<td style='padding:8px 6px;text-align:right;font-weight:700;color:{'#b91c1c' if p['pct_num'] < 0 else '#0f766e'};'>{html.escape(p['pChange'])}</td>"
-            f"<td style='padding:8px 6px;text-align:right;color:#0f766e;font-weight:700;'>{html.escape(p['buy_qty'])}</td>"
-            f"<td style='padding:8px 6px;text-align:right;color:#64748b;'>{html.escape(p['sell_qty'])}</td>"
-            f"<td style='padding:8px 6px;text-align:right;font-weight:700;color:#1d4ed8;'>{html.escape(p['buy_sell_ratio'])}</td></tr>"
-            for p in preopen_buying
-        )
-        preopen_block = f"""
-        <div style="background:#ffffff; border:1px solid #cbd5e1; border-radius:10px; padding:15px; margin-bottom:22px; overflow-x:auto;">
-          <h2 style="margin:0 0 6px 0; font-size:18px; color:#0f172a; border-left:4px solid #0f766e; padding-left:10px;">{html.escape(ui['po_title'])}</h2>
-          <p style="margin:0 0 10px 0; font-size:13.5px; color:#475569;">{html.escape(ui['po_desc'])}</p>
-          <table style="width:100%; border-collapse:collapse; font-size:13px;">
-            <thead><tr style="background:#f8fafc; border-bottom:2px solid #cbd5e1;"><th style="padding:8px 6px; text-align:left;">{html.escape(thp[0])}</th><th style="padding:8px 6px; text-align:right;">{html.escape(thp[1])}</th><th style="padding:8px 6px; text-align:right;">{html.escape(thp[2])}</th><th style="padding:8px 6px; text-align:right;">{html.escape(thp[3])}</th><th style="padding:8px 6px; text-align:right;">{html.escape(thp[4])}</th><th style="padding:8px 6px; text-align:right;">{html.escape(thp[5])}</th></tr></thead>
-            <tbody>{po_rows}</tbody>
-          </table>
-        </div>
-        """
-
-    # 3. Off-Market / Weekend Order Wins (Localized URL & Title if available)
-    orders_block = ""
-    if after_hours_orders:
-        total_orders = len(after_hours_orders)
-        ord_items = []
-        for o in after_hours_orders:
-            loc = (o.get("langs") or {}).get(lang_code) if isinstance(o.get("langs"), dict) else None
-            o_url = (loc.get("url") if isinstance(loc, dict) else None) or o["url"]
-            o_title = (loc.get("title") if isinstance(loc, dict) else None) or o["title"]
-            ord_items.append(
-                f"<li style='margin-bottom:9px; padding-bottom:8px; border-bottom:1px dashed #e2e8f0;'><a href='{html.escape(o_url, quote=True)}' style='color:#1d4ed8; font-weight:700; text-decoration:none;'>{html.escape(o_title)}</a> <span style='font-size:12px; color:#64748b; display:inline-block;'>({html.escape(o['published_time'])})</span></li>"
+            tree_resp = requests.post(
+                f"{self.repo_api}/git/trees",
+                headers=self.headers,
+                json={"base_tree": base_tree_sha, "tree": tree_items},
+                timeout=30,
             )
-        ord_li = "".join(ord_items)
-        base_hdr = ui["ord_mon"] if is_monday else ui["ord_day"]
-        count_badge = f"<span style='display:inline-block; background:#fff7ed; color:#c2410c; border:1px solid #fdba74; font-size:12px; font-weight:700; padding:2px 9px; border-radius:999px; margin-left:6px; vertical-align:middle;'>{total_orders}</span>"
+            tree_resp.raise_for_status()
+            new_tree_sha = tree_resp.json()["sha"]
 
-        if total_orders > 4:
-            list_container = f"""
-            <div style="font-size:12px; color:#64748b; font-weight:600; margin-bottom:6px;">&#8597; {html.escape(ui['scroll_hint'].format(n=total_orders))}</div>
-            <div class="mm-orders-scroll" style="max-height:290px; overflow-y:auto; -webkit-overflow-scrolling:touch; background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:12px 14px 4px 14px;">
-              <ul style="margin:0; padding-left:18px; font-size:14.5px; line-height:1.65;">{ord_li}</ul>
-            </div>
-            """
-        else:
-            list_container = f"<ul style='margin:0; padding-left:20px; font-size:14.5px; line-height:1.7;'>{ord_li}</ul>"
-
-        orders_block = f"""
-        <div style="background:#f8fafc; border:1px solid #cbd5e1; border-left:4px solid #ea580c; border-radius:10px; padding:15px 18px; margin-bottom:22px;">
-          <h2 style="margin:0 0 6px 0; font-size:18px; color:#0f172a;">{html.escape(base_hdr)} ({html.escape(cutoff_label)}) {count_badge}</h2>
-          <p style="margin:0 0 10px 0; font-size:13.5px; color:#475569;">{html.escape(ui['ord_desc'])}</p>
-          {list_container}
-        </div>
-        """
-
-    # 4. Large, Mid & Small Cap Movers + BSE Calendar
-    ths = ui["th_stk"]
-    seg_block = (
-        build_localized_category_table_html(ui["lc_title"], ui["lc_desc"], categorized["large_cap"][:5], ths)
-        + build_localized_category_table_html(ui["mc_title"], ui["mc_desc"], categorized["mid_cap"][:5], ths)
-        + build_localized_category_table_html(ui["sc_title"], ui["sc_desc"], categorized["small_cap"][:5], ths)
-    )
-    cal_inner = (
-        f"<p style='font-size:14.5px; color:#334155;'>{ui['cal_count'].format(n=len(upcoming_today))}</p>"
-        f"<ol style='column-count:2; column-gap:16px; font-size:13.5px; line-height:1.7;'>{''.join(f'<li>{html.escape(c)}</li>' for c in upcoming_today[:24])}</ol>"
-    ) if upcoming_today else f"<p style='font-size:14.5px; color:#334155;'>{html.escape(ui['cal_empty'])}</p>"
-
-    cal_block = f"""
-    <div style="background:#ffffff; border:1px solid #cbd5e1; border-radius:10px; padding:15px; margin-bottom:22px;">
-      <h2 style="margin:0 0 10px 0; font-size:18px; color:#0f172a; border-left:4px solid #0f766e; padding-left:10px;">{html.escape(ui['cal_title'])} ({html.escape(today_str)})</h2>
-      {cal_inner}
-      <p style="margin:10px 0 0 0;"><a href="{BSE_FORTH_RESULTS_URL}" target="_blank" rel="nofollow noopener" style="color:#1d4ed8; font-weight:700; text-decoration:none;">{html.escape(ui['cal_link'])}</a></p>
-    </div>
-    """
-
-    return idx_block + preopen_block + orders_block + seg_block + cal_block
-
-
-def _paragraphs_html(body_text):
-    chunks = [p.strip() for p in re.split(r"\n\s*\n", str(body_text or "").strip()) if p.strip()]
-    if not chunks:
-        return ""
-    return "".join(
-        f"<p style='color:#1e293b; font-size:15.5px; line-height:1.85; margin-bottom:14px;'>{html.escape(ch)}</p>"
-        for ch in chunks
-    )
-
-
-def build_single_lang_intraday_html(lang_code, pack, middle_data_html, chart_url, related_posts, today_str, ist_now):
-    ui = LANG_UI[lang_code]
-    iso_date = ist_now.isoformat(timespec="seconds")
-    display_time = ist_now.strftime("%B %d, %Y, %I:%M %p IST")
-    post_title = str(pack["seo_title"]).strip()
-    meta_desc = clean_meta_description(pack.get("meta_description") or pack.get("lead", ""), max_len=155, lang_code=lang_code)
-    uid = hashlib.md5(f"{post_title}|{iso_date}|{lang_code}".encode("utf-8")).hexdigest()[:8]
-    hero_placeholder = "__MM_THUMB_URL__"
-    esc_title_attr = html.escape(post_title, quote=True)
-
-    # 5 ભાષાના ડાયરેક્ટ SEO લિંક બટન (કોઈ છુપાયેલા JS ટેબ નહીં)
-    lang_links = []
-    for code in ACTIVE_LANGS:
-        lbl = LANG_UI[code]["btn"]
-        if code == lang_code:
-            lang_links.append(
-                f'<span aria-current="page" style="padding:8px 16px; border:1px solid #0f172a; border-radius:6px; background:#0f172a; color:#ffffff; font-weight:700; font-size:14px;">{html.escape(lbl)}</span>'
+            new_commit_resp = requests.post(
+                f"{self.repo_api}/git/commits",
+                headers=self.headers,
+                json={
+                    "message": message,
+                    "tree": new_tree_sha,
+                    "parents": [head_sha],
+                },
+                timeout=30,
             )
-        else:
-            lang_links.append(
-                f'<a href="__MM_URL_{code.upper()}__" hreflang="{LANG_UI[code]["in_lang"]}" style="padding:8px 16px; border:1px solid #cbd5e1; border-radius:6px; background:#ffffff; color:#0f172a; font-weight:700; font-size:14px; text-decoration:none;">{html.escape(lbl)}</a>'
+            new_commit_resp.raise_for_status()
+            new_commit_sha = new_commit_resp.json()["sha"]
+
+            # GitHub REST API PATCH માટે '/git/refs/heads/...' (plural 'refs') જરૂરી છે
+            patch_url = f"{self.repo_api}/git/refs/heads/{self.branch}"
+            patch_resp = requests.patch(
+                patch_url,
+                headers=self.headers,
+                json={"sha": new_commit_sha, "force": False},
+                timeout=25,
             )
+            patch_resp.raise_for_status()
+            return new_commit_sha
+        except requests.HTTPError as http_err:
+            status = http_err.response.status_code if http_err.response is not None else 0
+            if status in (409, 422):
+                raise
+            print(f"   ⚠️ Atomic Git API failed (HTTP {status}, token={self.token_source}); trying Contents API fallback...")
+            for rel_path, raw_bytes in files_map.items():
+                self._put_file(rel_path, raw_bytes, f"{message} [{rel_path}]")
+            return "contents-api-fallback"
 
-    high_li = "".join(f"<li style='margin-bottom:8px; color:#1e293b; line-height:1.7;'>{html.escape(str(k))}</li>" for k in (pack.get("highlights") or []) if k)
-    hook_li = "".join(f"<li style='margin-bottom:8px; color:#1e293b; line-height:1.7;'>{html.escape(str(h))}</li>" for h in (pack.get("hooks") or []) if h)
-
-    sec_html = "".join(
-        f"<h2 style='font-size:19px; font-weight:800; color:#0f172a; margin:24px 0 10px 0; border-left:4px solid #1d4ed8; padding-left:10px; line-height:1.4;'>{html.escape(str(s.get('heading', '')))}</h2>"
-        f"{_paragraphs_html(s.get('body', ''))}"
-        for s in (pack.get("sections") or []) if s.get("body")
-    )
-
-    faq_cards = ""
-    faq_schema_list = []
-    for f_item in (pack.get("faqs") or []):
-        q_raw, a_raw = str(f_item.get("q", "")).strip(), str(f_item.get("a", "")).strip()
-        if q_raw and a_raw:
-            q_clean = re.sub(r"^(?:Q|પ્ર|प्र|கே|ప్ర)\s*[:：]\s*", "", q_raw, flags=re.I)
-            faq_cards += (
-                f"<div style='background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:13px 15px; margin-bottom:11px;'>"
-                f"<h3 style='margin:0 0 6px 0; font-size:15.5px; font-weight:700; color:#0f172a;'>{ui['q_prefix']} {html.escape(q_clean)}</h3>"
-                f"<p style='margin:0; color:#334155; font-size:14.5px; line-height:1.7;'>{html.escape(a_raw)}</p>"
-                f"</div>"
-            )
-            faq_schema_list.append({"@type": "Question", "name": clean_md(q_clean), "acceptedAnswer": {"@type": "Answer", "text": clean_md(a_raw)}})
-
-    chart_block = f"""
-        <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; margin: 18px 0 22px 0; text-align: center;">
-          <h3 style="margin: 0 0 10px 0; font-size: 16.5px; color: #0f172a;">{html.escape(ui['chart_lbl'])} ({html.escape(today_str)})</h3>
-          <img src="{chart_url}" alt="{html.escape(ui['chart_lbl'], quote=True)} ({html.escape(today_str, quote=True)})" width="720" height="360" loading="lazy" style="max-width: 100%; height: auto; border-radius: 8px;" />
-        </div>
-    """ if chart_url else ""
-
-    rel_items = []
-    for rp in (related_posts or [])[:3]:
-        rp_langs = rp.get("langs") if isinstance(rp.get("langs"), dict) else {}
-        rp_loc = rp_langs.get(lang_code) if isinstance(rp_langs.get(lang_code), dict) else {}
-        r_url = rp_loc.get("url") or rp.get("url", "")
-        r_ttl = rp_loc.get("title") or rp.get("title", "")
-        if r_url.startswith("/"):
-            r_url = f"{BLOG_BASE_URL}{r_url}"
-        if r_url and r_ttl:
-            rel_items.append(f"<li style='margin-bottom:7px;'><a href='{html.escape(r_url, quote=True)}' style='color:#1d4ed8; font-weight:600; text-decoration:none;'>{html.escape(r_ttl)}</a></li>")
-    rel_li = "".join(rel_items)
-
-    schema_json = json.dumps([
-        {
-            "@context": "https://schema.org",
-            "@type": "NewsArticle",
-            "headline": post_title[:110],
-            "description": clean_md(meta_desc)[:155],
-            "articleSection": "Indian Stock Market",
-            "inLanguage": ui["in_lang"],
-            "isAccessibleForFree": True,
-            "image": [hero_placeholder],
-            "datePublished": iso_date,
-            "dateModified": iso_date,
-            "author": {"@type": "Person", "name": AUTHOR_NAME, "url": f"{BLOG_BASE_URL}/about.html", "jobTitle": "Founder & Financial Editor, Market Munafa"},
-            "publisher": {"@type": "Organization", "name": "Market Munafa", "url": BLOG_BASE_URL, "logo": {"@type": "ImageObject", "url": SITE_LOGO_URL}},
-        },
-        {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": faq_schema_list},
-    ], ensure_ascii=False)
-
-    full_html = f"""
-    <script type="application/ld+json">{schema_json}</script>
-    <article id="mm-post-{uid}" style="font-family: {ui['font_css']}; max-width: 820px; margin: 0 auto; color: #1e293b; line-height: 1.85; box-sizing: border-box;">
-      <style>
-        #mm-post-{uid} .mm-orders-scroll::-webkit-scrollbar {{ width: 6px; }}
-        #mm-post-{uid} .mm-orders-scroll::-webkit-scrollbar-track {{ background: #f1f5f9; border-radius: 6px; }}
-        #mm-post-{uid} .mm-orders-scroll::-webkit-scrollbar-thumb {{ background: #94a3b8; border-radius: 6px; }}
-      </style>
-      <figure style="text-align:center; margin: 0 0 18px 0;">
-        <img src="{hero_placeholder}" alt="{esc_title_attr}" title="{esc_title_attr}" width="1280" height="720" loading="eager" fetchpriority="high" style="width:100%; height:auto; border-radius:12px; box-shadow:0 4px 16px rgba(15,23,42,0.12);" />
-        <figcaption style="font-size: 12.5px; color: #64748b; margin-top: 6px;">{html.escape(post_title)} | Market Munafa</figcaption>
-      </figure>
-      <div style="font-size: 13px; color: #64748b; text-align: center; margin-bottom: 14px;">
-        {html.escape(ui['snapshot_lbl'])}: <time datetime="{iso_date}">{display_time}</time> &nbsp;|&nbsp; {html.escape(ui['source_lbl'])}
-      </div>
-      <nav class="mm-langbar" aria-label="Language Switcher" style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:center; background:#f8fafc; padding:10px 12px; border-radius:8px; border:1px solid #e2e8f0; margin-bottom:18px;">
-        {"".join(lang_links)}
-      </nav>
-      <p style="font-size: 16px; line-height: 1.85; color: #0f172a; background: #f8fafc; padding: 15px 18px; border-radius: 8px; border: 1px solid #e2e8f0; border-left: 4px solid #1d4ed8; margin-bottom: 18px;">
-        <strong>{html.escape(ui['summary_lbl'])}:</strong> {html.escape(str(pack.get('lead', '')))}
-      </p>
-      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-left: 4px solid #0f766e; border-radius: 8px; padding: 15px 18px; margin-bottom: 18px;">
-        <h2 style="margin: 0 0 10px 0; font-size: 18px; font-weight: 800; color: #0f172a;">{html.escape(ui['highlights_lbl'])}</h2>
-        <ul style="margin: 0; padding-left: 20px; font-size: 15px;">{high_li}</ul>
-      </div>
-      <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 15px 18px; margin-bottom: 20px;">
-        <h2 style="margin: 0 0 10px 0; font-size: 16.5px; font-weight: 800; color: #0f172a; border-bottom: 1px solid #cbd5e1; padding-bottom: 6px;">{html.escape(ui['glance_lbl'])}</h2>
-        <ul style="margin: 0; padding-left: 20px; font-size: 14.5px;">{hook_li}</ul>
-      </div>
-      {chart_block}
-      {middle_data_html}
-      {sec_html}
-      <div style="margin: 24px 0;">
-        <h2 style="font-size: 19px; font-weight: 800; color: #0f172a; margin-bottom: 12px; border-left:4px solid #0f766e; padding-left:10px;">{html.escape(ui['faq_lbl'])}</h2>
-        {faq_cards}
-      </div>
-      <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 15px 18px; margin: 22px 0; font-size: 14.5px; color: #0f172a;">
-        <strong>{html.escape(ui['also_read'])}</strong>
-        <ul style="margin: 8px 0 0 0; padding-left: 20px; line-height: 1.75;">
-          {rel_li}
-          <li style="margin-bottom:6px;"><a href="{BLOG_BASE_URL}/orders.html" style="color:#0f766e; font-weight:700; text-decoration:none;">{html.escape(ui['tracker_link'])}</a></li>
-          <li style="margin-bottom:6px;"><a href="{BLOG_BASE_URL}/tools.html#research" style="color:#0f766e; font-weight:700; text-decoration:none;">{html.escape(ui['research_link'])}</a></li>
-          <li><a href="{BLOG_BASE_URL}/tools.html" style="color:#1d4ed8; font-weight:600; text-decoration:none;">{html.escape(ui['calc_link'])}</a></li>
-        </ul>
-      </div>
-      <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 22px 0;" />
-      <p style="font-size: 12.5px; color: #64748b; line-height: 1.65;">
-        <strong>{html.escape(ui['disclaimer_lbl'])}:</strong> {html.escape(ui['disclaimer_txt'])}
-      </p>
-    </article>
-    """
-    return full_html, meta_desc
-
-
-def run_final_pre_publish_html_gate(lang_payloads):
-    errors = []
-    for lc, item in lang_payloads.items():
-        body = str(item.get("body_html") or "")
-        if ARABIC_URDU_RE.search(body):
-            errors.append(f"[{lc}] Arabic/Urdu characters leaked into final HTML.")
-        if lc != "en":
-            no_bar = re.sub(r'<nav\s+class="mm-langbar".*?</nav>', " ", body, flags=re.I | re.S)
-            no_ld = re.sub(r'<script[^>]*>.*?</script>', " ", no_bar, flags=re.I | re.S)
-            for other_c, rng in SCRIPT_RANGES.items():
-                if other_c != lc and re.search(f"[{rng}]", strip_html(no_ld)):
-                    errors.append(f"[{lc}] Cross-script leak from '{other_c}' detected in final HTML.")
-        ld_blocks = re.findall(r'<script type="application/ld\+json">(.*?)</script>', body, flags=re.S)
-        if not ld_blocks:
-            errors.append(f"[{lc}] Missing JSON-LD schema.")
-        for idx, blk in enumerate(ld_blocks, 1):
+    def _run_with_conflict_retry(self, fn, max_retries: int = 4):
+        for attempt in range(1, max_retries + 1):
             try:
-                json.loads(blk)
-            except Exception as je:
-                errors.append(f"[{lc}] Invalid JSON-LD #{idx}: {je}")
-    if errors:
-        raise ValueError("FINAL PRE-PUBLISH HTML GATE BLOCKED POST -> " + " | ".join(errors))
+                return fn()
+            except requests.HTTPError as exc:
+                status = exc.response.status_code if exc.response is not None else 0
+                if status in (409, 422, 500, 502, 503, 504) and attempt < max_retries:
+                    time.sleep(1.8 * attempt)
+                    continue
+                raise
 
+    def _read_text_file(self, path: str, default: str = "") -> str:
+        info = self._get_file_info(path)
+        if not info:
+            return default
+        if info.get("content"):
+            raw = base64.b64decode(info["content"])
+            return raw.decode("utf-8", errors="replace")
+        dl_url = info.get("download_url")
+        if dl_url:
+            r = requests.get(dl_url, headers=self.headers, timeout=25)
+            if r.status_code == 200:
+                return r.text
+        return default
 
-# ==========================================
-# 9. PUBLISHER & TELEGRAM
-# ==========================================
-def is_similar_to_recent_posts(title, topic_name, recent_posts):
-    new_norm = " ".join(re.findall(r"[a-z0-9]+", title.lower()))
-    today_prefix = get_ist_now().strftime("%Y-%m-%d")
-    topic_words = [w for w in re.findall(r"[a-z0-9]+", topic_name.lower()) if len(w) > 2][:2]
-    for rp in recent_posts:
-        old_norm = " ".join(re.findall(r"[a-z0-9]+", rp.get("title", "").lower()))
-        if old_norm and difflib.SequenceMatcher(None, new_norm, old_norm).ratio() >= 0.65:
-            return True
-        pub_dt = str(rp.get("iso_date") or rp.get("published") or rp.get("date") or "")[:10]
-        if pub_dt == today_prefix and topic_words and all(w in old_norm for w in topic_words):
-            return True
-    return False
+    def _read_json_list(self, path: str) -> list[dict]:
+        raw = self._read_text_file(path, default="[]")
+        try:
+            data = json.loads(raw)
+            return data if isinstance(data, list) else []
+        except Exception:
+            return []
 
+    def fetch_existing_posts(self, limit: int = 50) -> list[dict]:
+        try:
+            items = self._read_json_list(PRIMARY_INDEX_PATH)
+            if not items:
+                items = self._read_json_list(BACKUP_INDEX_PATH)
+            return items[:limit]
+        except Exception as e:
+            print(f"⚠️ Could not load posts index: {e}")
+        return []
 
-def send_telegram_alert(text_msg, local_thumb_path="", photo_url=""):
-    if not SEND_TO_TELEGRAM or not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
-        return
-    try:
-        if local_thumb_path and os.path.exists(local_thumb_path):
-            with open(local_thumb_path, "rb") as photo_f:
-                requests.post(f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendPhoto", data={"chat_id": TELEGRAM_CHAT_ID, "caption": "📊 Market Munafa - Intraday Update"}, files={"photo": photo_f}, timeout=20)
-        elif photo_url:
-            requests.post(f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendPhoto", data={"chat_id": TELEGRAM_CHAT_ID, "photo": photo_url, "caption": "📊 Market Munafa - Intraday Update"}, timeout=15)
-        requests.post(f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage", data={"chat_id": TELEGRAM_CHAT_ID, "text": text_msg[:3900], "parse_mode": "HTML", "disable_web_page_preview": False}, timeout=15)
-    except Exception as exc:
-        log.warning("Telegram Warning: %s", exc)
+    def upload_thumbnail(self, image_bytes: bytes, slug: str, ext: str = "jpg") -> str:
+        ext = ext.lstrip(".").lower() or "jpg"
+        now = datetime.datetime.now(IST_TZ)
+        rel_path = f"assets/thumbs/{now.year}/{now.month:02d}/{slug}.{ext}"
+        self._put_file(rel_path, image_bytes, f"Add thumbnail for {slug}")
+        return urljoin(self.site_base_url + "/", rel_path)
 
+    def build_post_html(
+        self,
+        title: str,
+        body_html: str,
+        labels: list[str] | None = None,
+        description: str = "",
+        thumb_url: str = "",
+        canonical_url: str = "",
+        published_iso: str = "",
+        lang_code: str = "en",
+        hreflang_urls: dict[str, str] | None = None,
+    ) -> str:
+        lc = lang_code if lang_code in LANG_META else "en"
+        lm = LANG_META[lc]
 
-# ==========================================
-# 10. MAIN RUNNER
-# ==========================================
-def run_intraday_bot():
-    init_db()
-    ist_now = get_ist_now()
-    today_str = ist_now.strftime("%d %b %Y")
-    today_key_date = ist_now.strftime("%Y-%m-%d")
-    is_manual_run = os.environ.get("GITHUB_EVENT_NAME", "") == "workflow_dispatch"
-    is_monday = ist_now.weekday() == 0
+        safe_title = html.escape(title, quote=True)
+        raw_desc = (description or self._plain_text_from_html(body_html)).strip()
+        safe_desc = html.escape(self.truncate_text(raw_desc, max_len=155, lang_code=lc), quote=True)
+        pub_date = published_iso or datetime.datetime.now(IST_TZ).isoformat(timespec="seconds")
+        pub_display = pub_date[:10]
+        pub_year = pub_date[:4]
+        primary_cat = html.escape(labels[0] if labels else "MARKET NEWS")
+        safe_author = html.escape(AUTHOR_NAME, quote=True)
+        safe_canonical = html.escape(canonical_url, quote=True)
+        safe_thumb = html.escape(thumb_url, quote=True)
+        safe_logo = html.escape(f"{self.site_base_url}/logo.png?v=2", quote=True)
 
-    overview_key = f"{today_key_date}|market_intraday_single_mega_report"
-    if not is_manual_run and is_key_in_db(overview_key):
-        log.info("⏭️ આજનો (%s) Intraday રિપોર્ટ પહેલેથી પબ્લિશ થઈ ચૂક્યો છે.", today_str)
-        return
+        hreflang_tags = ""
+        og_alt_locales = ""
+        if hreflang_urls:
+            hl_lines = []
+            alt_loc_lines = []
+            for code in LANG_ORDER:
+                u = hreflang_urls.get(code)
+                if not u:
+                    continue
+                esc_u = html.escape(u, quote=True)
+                hl_lines.append(f'  <link rel="alternate" hreflang="{LANG_META[code]["hreflang"]}" href="{esc_u}" />')
+                if code != lc:
+                    alt_loc_lines.append(f'  <meta property="og:locale:alternate" content="{LANG_META[code]["og_locale"]}" />')
+            default_u = hreflang_urls.get("en") or canonical_url
+            if default_u:
+                hl_lines.append(f'  <link rel="alternate" hreflang="x-default" href="{html.escape(default_u, quote=True)}" />')
+            if hl_lines:
+                hreflang_tags = "\n" + "\n".join(hl_lines)
+            if alt_loc_lines:
+                og_alt_locales = "\n" + "\n".join(alt_loc_lines)
 
-    min_calls_needed = (len(ACTIVE_LANGS) * 2) + 2
-    if not GEMINI_LIMITER.can_call(min_calls_needed):
-        log.warning("🛑 Daily Gemini limit too low (%d left) for %d-language report.", GEMINI_LIMITER.remaining_today(), len(ACTIVE_LANGS))
-        return
+        if safe_thumb:
+            og_image_tags = (
+                f'\n  <meta property="og:image" content="{safe_thumb}" />'
+                f'\n  <meta property="og:image:width" content="1280" />'
+                f'\n  <meta property="og:image:height" content="720" />'
+                f'\n  <meta name="twitter:card" content="summary_large_image" />'
+                f'\n  <meta name="twitter:image" content="{safe_thumb}" />'
+            )
+        else:
+            og_image_tags = '\n  <meta name="twitter:card" content="summary" />'
 
-    log.info("🌐 Active Intraday Languages: %s", ", ".join(lc.upper() for lc in ACTIVE_LANGS))
-    posts_fetch_limit = 250 if is_monday else 100
-    recent_posts = fetch_existing_posts(limit=posts_fetch_limit)
-    if not is_manual_run and is_similar_to_recent_posts(f"Nifty 50 Bank Nifty Intraday Outlook {today_str}", "Nifty 50 Bank Nifty", recent_posts):
-        log.info("⏭️ આજની Intraday પોસ્ટ વેબસાઈટ પર પહેલેથી હાજર છે.")
-        return
+        ga_block = ""
+        if GA_MEASUREMENT_ID:
+            safe_ga = html.escape(GA_MEASUREMENT_ID, quote=True)
+            ga_block = f"""  <!-- Google tag (gtag.js) -->
+  <script async src="https://www.googletagmanager.com/gtag/js?id={safe_ga}"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){{dataLayer.push(arguments);}}
+    gtag('js', new Date());
+    gtag('config', '{safe_ga}');
+  </script>
+"""
 
-    log.info("Fetching live NSE/BSE market data, Pre-Open buying & Post-4 PM order stocks...")
-    nse_sess, nse_headers = create_nse_session()
-    index_pulse = get_index_morning_pulse(nse_sess, nse_headers)
-    preopen_buying = get_nse_preopen_high_buying_stocks(nse_sess, nse_headers, max_count=8)
-    categorized = get_categorized_intraday_stocks(nse_sess, nse_headers)
-    after_hours_orders, cutoff_label = get_after_hours_order_posts(recent_posts, max_count=None)
-    announcements = get_official_bse_announcements()
-    upcoming_today = get_official_bse_results_calendar()
+        thumb_block = ""
+        if safe_thumb and "<img" not in body_html.lower():
+            thumb_block = (
+                f'\n      <img src="{safe_thumb}" alt="{safe_title}" width="1280" height="720" '
+                f'loading="eager" fetchpriority="high" '
+                f'style="width:100%;height:auto;border-radius:10px;margin:14px 0;" />'
+            )
 
-    dynamic_angle = build_dynamic_intraday_angle(index_pulse, preopen_buying, after_hours_orders, is_monday)
+        wa_box = ""
+        if WHATSAPP_CHANNEL_URL:
+            safe_wa = html.escape(WHATSAPP_CHANNEL_URL, quote=True)
+            wa_box = f"""
+      <div class="wa-cta-box">
+        <span>{html.escape(lm["wa_cta"])}</span>
+        <a href="{safe_wa}" target="_blank" rel="noopener noreferrer">{html.escape(lm["wa_btn"])}</a>
+      </div>"""
 
-    overview_context = {
-        "report_type": "Daily Live NSE/BSE Intraday Data, Pre-Open Buying & Order Watchlist",
-        "date": today_str,
-        "pivot_calculation_basis": "Previous Completed Trading Day High, Low, Close",
-        "indices": index_pulse,
-        "nse_preopen_high_buying_900_to_915": preopen_buying,
-        "after_previous_close_cutoff": cutoff_label,
-        "after_4pm_order_stocks_total_count": len(after_hours_orders),
-        "after_4pm_order_stocks_to_watch": [{"title": o["title"], "published_time": o["published_time"]} for o in after_hours_orders],
-        "large_cap_movers": [{"name": s["name"], "cmp": s["price"], "move": s["pChange"] + "%", "s1": s["levels"]["s1"], "pp": s["levels"]["pp"], "r1": s["levels"]["r1"]} for s in categorized["large_cap"][:5]],
-        "mid_cap_movers": [{"name": s["name"], "cmp": s["price"], "move": s["pChange"] + "%", "s1": s["levels"]["s1"], "pp": s["levels"]["pp"], "r1": s["levels"]["r1"]} for s in categorized["mid_cap"][:5]],
-        "small_cap_movers": [{"name": s["name"], "cmp": s["price"], "move": s["pChange"] + "%", "s1": s["levels"]["s1"], "pp": s["levels"]["pp"], "r1": s["levels"]["r1"]} for s in categorized["small_cap"][:5]],
-        "bse_results_today_count": len(upcoming_today),
-        "official_bse_filings": announcements[:5],
-    }
+        return f"""<!DOCTYPE html>
+<html lang="{lm['html_lang']}">
+<head>
+  <meta charset="UTF-8" />
+{ga_block}  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{safe_title} | Market Munafa</title>
+  <meta name="description" content="{safe_desc}" />
+  <meta name="author" content="{safe_author}" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <link rel="canonical" href="{safe_canonical}" />{hreflang_tags}
 
-    try:
-        verified = generate_and_verify_5_languages("Nifty 50 & Bank Nifty", overview_context, today_str, cutoff_label, dynamic_angle)
-    except DailyGeminiQuotaExhausted as qe:
-        log.warning("🛑 %s", qe)
-        return
-    if not verified:
-        log.warning("🚫 200/200 સ્કોર પાસ ન થવાથી Intraday પોસ્ટ પબ્લિશ કરી નથી.")
-        return
+  <!-- Website Favicon & Google News Logo -->
+  <link rel="icon" type="image/png" sizes="48x48" href="{safe_logo}" />
+  <link rel="icon" type="image/png" sizes="192x192" href="{safe_logo}" />
+  <link rel="shortcut icon" type="image/png" href="{safe_logo}" />
+  <link rel="apple-touch-icon" sizes="180x180" href="{safe_logo}" />
 
-    save_key = f"{overview_key}|manual_{ist_now.strftime('%H%M%S')}" if is_manual_run else overview_key
-    slug_id = hashlib.md5(save_key.encode()).hexdigest()[:10]
-    nifty_sub = f"NIFTY {index_pulse[0]['level']} | S1 {index_pulse[0]['support']} | R1 {index_pulse[0]['resistance']}" if index_pulse else f"NIFTY, BANK NIFTY & PRE-OPEN • {today_str}"
+  <!-- Open Graph / Social Preview -->
+  <meta property="og:site_name" content="Market Munafa" />
+  <meta property="og:locale" content="{lm['og_locale']}" />{og_alt_locales}
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="{safe_title}" />
+  <meta property="og:description" content="{safe_desc}" />
+  <meta property="og:url" content="{safe_canonical}" />
+  <meta property="article:published_time" content="{pub_date}" />
+  <meta property="article:modified_time" content="{pub_date}" />{og_image_tags}
+  <meta name="twitter:title" content="{safe_title}" />
+  <meta name="twitter:description" content="{safe_desc}" />
 
-    local_thumb_path = create_local_unique_thumbnail(
-        "NIFTY 50 & BANK NIFTY",
-        verified.get("thumb_headline", "KEY INTRADAY PIVOT LEVELS"),
-        verified.get("thumb_badge", "INTRADAY PIVOTS"),
-        nifty_sub,
-        slug_id,
-        get_total_posted_count(),
-    )
-    movers_chart = generate_intraday_movers_chart(categorized, today_str)
+  <!-- Google Reader Revenue Manager -->
+  <script async type="application/javascript" src="https://news.google.com/swg/js/v1/swg-basic.js"></script>
+  <script>
+    (self.SWG_BASIC = self.SWG_BASIC || []).push( basicSubscriptions => {{
+      basicSubscriptions.init({{
+        type: "NewsArticle",
+        isPartOfType: ["Product"],
+        isPartOfProductId: "CAowvrvIDA:openaccess",
+        clientOptions: {{ theme: "light", lang: "{lm['swg_lang']}" }},
+      }});
+    }});
+  </script>
 
-    # 5 ભાષાના સ્ટેન્ડઅલોન HTML પેલોડ્સ બનાવો
-    lang_payloads = {}
-    for lc in ACTIVE_LANGS:
-        pack = verified["lang_packs"][lc]
-        middle_html = build_localized_middle_data_html(
-            lc, index_pulse, preopen_buying, after_hours_orders,
-            categorized, upcoming_today, today_str, cutoff_label, is_monday,
+  <!-- Google AdSense -->
+  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2926661046211880" crossorigin="anonymous"></script>
+
+  <!-- Smart Google Font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+  <link href="{lm['font_href']}" rel="stylesheet" />
+
+  <style>
+    * {{ box-sizing: border-box; margin: 0; padding: 0; }}
+    body {{ font-family: {lm['font_css']}; background: #f1f5f9; color: #0f172a; line-height: 1.75; }}
+    header {{ background: #0f172a; color: #fff; padding: 14px 20px; text-align: center; }}
+    header a.brand {{ color: #facc15; text-decoration: none; font-weight: 800; font-size: 21px; }}
+    nav {{ margin-top: 8px; display: flex; justify-content: center; gap: 16px; flex-wrap: wrap; font-size: 14px; }}
+    nav a {{ color: #cbd5e1; text-decoration: none; font-weight: 600; }}
+    nav a:hover {{ color: #fff; }}
+    .wrap {{ max-width: 880px; margin: 22px auto; padding: 0 14px; }}
+    .post-shell {{ background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 24px; box-shadow: 0 2px 10px rgba(15,23,42,0.05); }}
+    .badge {{ display: inline-block; background: #e0f2fe; color: #0369a1; font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 20px; margin-bottom: 10px; }}
+    h1 {{ font-size: 25px; line-height: 1.35; margin-bottom: 10px; color: #0f172a; }}
+    .meta {{ font-size: 13px; color: #64748b; margin-bottom: 16px; }}
+    .wa-cta-box {{ margin-top: 20px; padding: 14px 16px; background: linear-gradient(90deg, #064e3b 0%, #0f766e 100%); color: #fff; border-radius: 10px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 14px; font-weight: 600; }}
+    .wa-cta-box a {{ background: #25d366; color: #052e16; text-decoration: none; font-weight: 800; padding: 8px 16px; border-radius: 6px; white-space: nowrap; }}
+    footer {{ text-align: center; padding: 24px 14px; color: #64748b; font-size: 13px; }}
+    footer a {{ color: #1d4ed8; text-decoration: none; margin: 0 8px; }}
+    @media (max-width: 560px) {{
+      .post-shell {{ padding: 16px; }}
+      h1 {{ font-size: 21px; }}
+    }}
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="{self.site_base_url}/">MARKET MUNAFA</a>
+    <nav>
+      <a href="{self.site_base_url}/">Home</a>
+      <a href="{self.site_base_url}/results.html">Quarterly Results</a>
+      <a href="{self.site_base_url}/orders.html">Order Tracker</a>
+      <a href="{self.site_base_url}/tools.html">Free Tools</a>
+      <a href="{self.site_base_url}/about.html">About</a>
+      <a href="{self.site_base_url}/contact.html">Contact</a>
+      <a href="{self.site_base_url}/disclaimer.html">Disclaimer</a>
+    </nav>
+  </header>
+
+  <main class="wrap">
+    <div class="post-shell">
+      <span class="badge">{primary_cat}</span>
+      <h1>{safe_title}</h1>
+      <div class="meta">{lm['pub_label']}: <time datetime="{pub_date}">{pub_display}</time> | {lm['by_label']} <a href="{self.site_base_url}/about.html" style="color:#1d4ed8;text-decoration:none;font-weight:600;">{safe_author}</a></div>{thumb_block}
+      <div class="content">
+        {body_html}
+      </div>{wa_box}
+    </div>
+  </main>
+
+  <footer>
+    <p>&copy; {pub_year} Market Munafa | Independent Indian Equity News &amp; Financial Data</p>
+    <p style="margin-top:6px;">
+      <a href="{self.site_base_url}/about.html">About Us</a> |
+      <a href="{self.site_base_url}/contact.html">Contact</a> |
+      <a href="{self.site_base_url}/privacy.html">Privacy Policy</a> |
+      <a href="{self.site_base_url}/disclaimer.html">Disclaimer</a>
+    </p>
+  </footer>
+</body>
+</html>
+"""
+
+    def _build_merged_index_bytes(self, post_entry: dict, max_items: int = 200) -> bytes:
+        primary_items = self._read_json_list(PRIMARY_INDEX_PATH)
+        backup_items = self._read_json_list(BACKUP_INDEX_PATH)
+
+        merged = []
+        seen_urls = set()
+        for raw_item in [post_entry] + primary_items + backup_items:
+            if not isinstance(raw_item, dict):
+                continue
+            u = (raw_item.get("url") or "").strip()
+            u_key = self._normalize_url_key(u)
+            if not u_key or u_key in seen_urls:
+                continue
+            seen_urls.add(u_key)
+
+            thumb_val = raw_item.get("thumb") or raw_item.get("thumbnail") or ""
+            desc_val = raw_item.get("excerpt") or raw_item.get("description") or ""
+            normalized = dict(raw_item)
+            normalized["thumb"] = thumb_val
+            normalized["thumbnail"] = thumb_val
+            normalized["excerpt"] = desc_val
+            normalized["description"] = desc_val
+            merged.append(normalized)
+
+        return json.dumps(merged[:max_items], ensure_ascii=False, indent=2).encode("utf-8")
+
+    def _build_updated_sitemap_bytes(self, urls: list[str], lastmod: str | None = None) -> bytes:
+        today = lastmod or datetime.datetime.now(IST_TZ).strftime("%Y-%m-%d")
+        norm_urls = []
+        for u in urls:
+            if not u:
+                continue
+            full_u = u if u.startswith(self.site_base_url) else urljoin(self.site_base_url + "/", u.lstrip("/"))
+            if full_u not in norm_urls:
+                norm_urls.append(full_u)
+
+        xml_text = self._read_text_file("sitemap.xml", default="")
+        xml_text = re.sub(r"https?://[a-zA-Z0-9.-]*workers\.dev", self.site_base_url, xml_text)
+
+        if not xml_text.strip() or "</urlset>" not in xml_text:
+            base_urls = [
+                f"{self.site_base_url}/",
+                f"{self.site_base_url}/results.html",
+                f"{self.site_base_url}/orders.html",
+                f"{self.site_base_url}/tools.html",
+                f"{self.site_base_url}/about.html",
+                f"{self.site_base_url}/contact.html",
+                f"{self.site_base_url}/privacy.html",
+                f"{self.site_base_url}/disclaimer.html",
+            ]
+            blocks = []
+            for bu in base_urls:
+                prio = "1.0" if bu.endswith("/") else "0.7"
+                blocks.append(
+                    f"  <url>\n    <loc>{xml_escape(bu)}</loc>\n    <lastmod>{today}</lastmod>\n    <priority>{prio}</priority>\n  </url>"
+                )
+            xml_text = (
+                '<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+                + "\n".join(blocks)
+                + "\n</urlset>\n"
+            )
+
+        for new_url in norm_urls:
+            esc_new_url = xml_escape(new_url)
+            alt_url = esc_new_url[:-5] if esc_new_url.endswith(".html") else f"{esc_new_url}.html"
+            loc_pattern = re.compile(
+                r"<url>\s*<loc>(?:" + re.escape(esc_new_url) + r"|" + re.escape(alt_url) + r")</loc>.*?</url>",
+                re.DOTALL,
+            )
+            entry_xml = (
+                f"  <url>\n"
+                f"    <loc>{esc_new_url}</loc>\n"
+                f"    <lastmod>{today}</lastmod>\n"
+                f"    <priority>0.8</priority>\n"
+                f"  </url>"
+            )
+            if loc_pattern.search(xml_text):
+                xml_text = loc_pattern.sub(entry_xml, xml_text)
+            else:
+                xml_text = xml_text.replace("</urlset>", entry_xml + "\n</urlset>")
+
+        return xml_text.encode("utf-8")
+
+    def _build_updated_news_sitemap_bytes(
+        self,
+        new_items: list[dict],
+        pub_dt: datetime.datetime | None = None,
+    ) -> bytes:
+        now_ist = pub_dt or datetime.datetime.now(IST_TZ)
+        cutoff = now_ist - datetime.timedelta(hours=48)
+        pub_iso = now_ist.isoformat(timespec="seconds")
+        new_keys = {self._normalize_url_key(it.get("url", "")) for it in new_items if it.get("url")}
+
+        existing_xml = self._read_text_file("news-sitemap.xml", default="")
+        existing_xml = re.sub(r"https?://[a-zA-Z0-9.-]*workers\.dev", self.site_base_url, existing_xml)
+        entries = []
+
+        url_blocks = re.findall(r"<url>(.*?)</url>", existing_xml, flags=re.DOTALL)
+        for blk in url_blocks:
+            loc_m = re.search(r"<loc>(.*?)</loc>", blk, flags=re.DOTALL)
+            dt_m = re.search(r"<news:publication_date>(.*?)</news:publication_date>", blk, flags=re.DOTALL)
+            ttl_m = re.search(r"<news:title>(.*?)</news:title>", blk, flags=re.DOTALL)
+            lang_m = re.search(r"<news:language>(.*?)</news:language>", blk, flags=re.DOTALL)
+            if not (loc_m and dt_m and ttl_m):
+                continue
+            loc_val = loc_m.group(1).strip()
+            dt_val = dt_m.group(1).strip()
+            if self._normalize_url_key(html.unescape(loc_val)) in new_keys:
+                continue
+            try:
+                parsed_dt = datetime.datetime.fromisoformat(dt_val)
+                if parsed_dt.tzinfo is None:
+                    parsed_dt = parsed_dt.replace(tzinfo=IST_TZ)
+                if parsed_dt >= cutoff:
+                    entries.append({
+                        "loc": loc_val,
+                        "date": dt_val,
+                        "title": ttl_m.group(1).strip(),
+                        "lang": (lang_m.group(1).strip() if lang_m else "en"),
+                    })
+            except Exception:
+                continue
+
+        fresh_entries = []
+        for it in new_items:
+            u = str(it.get("url") or "").strip()
+            t = str(it.get("title") or "").strip()
+            lg = str(it.get("language") or "en").strip()
+            if not u or not t:
+                continue
+            fresh_entries.append({
+                "loc": xml_escape(u),
+                "date": pub_iso,
+                "title": xml_escape(t),
+                "lang": lg,
+            })
+
+        entries = (fresh_entries + entries)[:500]
+        blocks = []
+        for e in entries:
+            blocks.append(
+                f"  <url>\n"
+                f"    <loc>{e['loc']}</loc>\n"
+                f"    <news:news>\n"
+                f"      <news:publication>\n"
+                f"        <news:name>Market Munafa</news:name>\n"
+                f"        <news:language>{e['lang']}</news:language>\n"
+                f"      </news:publication>\n"
+                f"      <news:publication_date>{e['date']}</news:publication_date>\n"
+                f"      <news:title>{e['title']}</news:title>\n"
+                f"    </news:news>\n"
+                f"  </url>"
+            )
+
+        news_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"\n'
+            '        xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">\n'
+            + "\n".join(blocks)
+            + "\n</urlset>\n"
         )
-        article_html, meta_desc = build_single_lang_intraday_html(
-            lc, pack, middle_html, movers_chart, recent_posts, today_str, ist_now,
+        return news_xml.encode("utf-8")
+
+    def update_posts_index(self, post_entry: dict, max_items: int = 200) -> None:
+        def _do_update():
+            encoded = self._build_merged_index_bytes(post_entry, max_items=max_items)
+            self._commit_files_atomic(
+                {PRIMARY_INDEX_PATH: encoded, BACKUP_INDEX_PATH: encoded},
+                f"Update posts index: {post_entry.get('slug', 'post')}",
+            )
+        self._run_with_conflict_retry(_do_update)
+
+    def upsert_order_tracker_entry(self, order_entry: dict, max_items: int = 1000) -> None:
+        def _norm_comp(s: str) -> str:
+            s = re.sub(r"\b(limited|ltd|india|ind|private|pvt|corporation|corp)\b", "", str(s or "").lower())
+            return re.sub(r"[^a-z0-9]+", " ", s).strip()
+
+        def _safe_round_val(val) -> int:
+            try:
+                return round(float(val or 0))
+            except Exception:
+                return 0
+
+        def _do_update():
+            existing = self._read_json_list(ORDERS_DATA_PATH)
+            merged = []
+            seen_urls = set()
+            seen_fps = set()
+
+            for raw in [order_entry] + existing:
+                if not isinstance(raw, dict) or not raw.get("company_name"):
+                    continue
+                u_key = self._normalize_url_key(raw.get("article_url", ""))
+                c_key = _norm_comp(raw.get("company_name", ""))
+                val_round = _safe_round_val(raw.get("order_value_cr"))
+                day_key = str(raw.get("iso_date") or "")[:10]
+                fp = f"{c_key}|{val_round}|{day_key}"
+
+                if u_key and u_key in seen_urls:
+                    continue
+                if val_round > 0 and fp in seen_fps:
+                    continue
+                if u_key:
+                    seen_urls.add(u_key)
+                if val_round > 0:
+                    seen_fps.add(fp)
+                merged.append(raw)
+
+            merged.sort(key=lambda x: str(x.get("iso_date") or ""), reverse=True)
+            encoded = json.dumps(merged[:max_items], ensure_ascii=False, indent=2).encode("utf-8")
+            self._put_file(
+                ORDERS_DATA_PATH,
+                encoded,
+                f"Update {ORDERS_DATA_PATH}: {str(order_entry.get('company_name', 'order'))[:40]}",
+            )
+
+        self._run_with_conflict_retry(_do_update)
+
+    def update_sitemap(self, new_url: str, lastmod: str | None = None) -> None:
+        def _do_update():
+            xml_bytes = self._build_updated_sitemap_bytes([new_url], lastmod=lastmod)
+            self._put_file("sitemap.xml", xml_bytes, f"Update sitemap.xml with {new_url}")
+        self._run_with_conflict_retry(_do_update)
+
+    def update_news_sitemap(
+        self,
+        new_url: str,
+        title: str,
+        pub_dt: datetime.datetime | None = None,
+        language: str = "en",
+    ) -> None:
+        def _do_update():
+            xml_bytes = self._build_updated_news_sitemap_bytes(
+                [{"url": new_url, "title": title, "language": language}],
+                pub_dt=pub_dt,
+            )
+            self._put_file("news-sitemap.xml", xml_bytes, f"Update Google News sitemap: {title[:55]}")
+        self._run_with_conflict_retry(_do_update)
+
+    def _prepare_thumb_asset(
+        self,
+        now: datetime.datetime,
+        slug: str,
+        thumb_url: str = "",
+        local_thumb_path: str | None = None,
+        thumb_bytes: bytes | None = None,
+        thumb_ext: str = "jpg",
+    ) -> tuple[str, str | None, bytes | None]:
+        img_data = thumb_bytes
+        ext = thumb_ext
+        if not img_data and local_thumb_path and os.path.exists(local_thumb_path):
+            with open(local_thumb_path, "rb") as f:
+                img_data = f.read()
+            ext = os.path.splitext(local_thumb_path)[1].lstrip(".") or "jpg"
+
+        if img_data:
+            ext = ext.lstrip(".").lower() or "jpg"
+            rel_path = f"assets/thumbs/{now.year}/{now.month:02d}/{slug}.{ext}"
+            return urljoin(self.site_base_url + "/", rel_path), rel_path, img_data
+
+        return (thumb_url or f"{self.site_base_url}/logo.png"), None, None
+
+    def publish_post(
+        self,
+        title: str,
+        body_html: str,
+        labels: list[str] | None = None,
+        description: str = "",
+        thumb_url: str = "",
+        local_thumb_path: str | None = None,
+        thumb_bytes: bytes | None = None,
+        thumb_ext: str = "jpg",
+        custom_slug: str | None = None,
+    ) -> dict:
+        now = datetime.datetime.now(IST_TZ)
+        iso_str = now.isoformat(timespec="seconds")
+        slug = custom_slug or f"{self.slugify(title)}-{now.strftime('%H%M%S')}"
+        post_path = f"posts/{now.year}/{now.month:02d}/{slug}.html"
+        public_rel_path = f"posts/{now.year}/{now.month:02d}/{slug}" if self.use_clean_urls else post_path
+        post_url = urljoin(self.site_base_url + "/", public_rel_path)
+
+        final_thumb_url, thumb_rel_path, thumb_raw_bytes = self._prepare_thumb_asset(
+            now=now,
+            slug=slug,
+            thumb_url=thumb_url,
+            local_thumb_path=local_thumb_path,
+            thumb_bytes=thumb_bytes,
+            thumb_ext=thumb_ext,
         )
-        lang_payloads[lc] = {
-            "title": str(pack["seo_title"]).strip()[:115],
-            "body_html": article_html,
-            "description": meta_desc,
+
+        if thumb_url and thumb_url in body_html and final_thumb_url != thumb_url:
+            body_html = body_html.replace(thumb_url, final_thumb_url)
+        body_html = body_html.replace("__MM_THUMB_URL__", final_thumb_url)
+        body_html = body_html.replace("__MM_POST_URL__", post_url)
+        body_html = self._inject_schema_url(body_html, post_url, in_language="en-IN")
+
+        clean_desc = self.truncate_text(
+            description or self._plain_text_from_html(body_html),
+            max_len=155,
+            lang_code="en",
+        )
+
+        page_html = self.build_post_html(
+            title=title,
+            body_html=body_html,
+            labels=labels,
+            description=clean_desc,
+            thumb_url=final_thumb_url,
+            canonical_url=post_url,
+            published_iso=iso_str,
+            lang_code="en",
+        )
+        self._validate_final_page_html(page_html, post_url, require_hreflang=False)
+
+        post_index_entry = {
+            "title": title,
+            "slug": slug,
+            "url": post_url,
+            "labels": labels or ["MARKET NEWS"],
+            "category": (labels[0] if labels else "MARKET NEWS"),
+            "excerpt": clean_desc,
+            "description": clean_desc,
+            "thumb": final_thumb_url,
+            "thumbnail": final_thumb_url,
+            "date": now.strftime("%d %b %Y"),
+            "iso_date": iso_str,
         }
 
-    run_final_pre_publish_html_gate(lang_payloads)
+        def _do_atomic_publish():
+            files_map = {post_path: page_html.encode("utf-8")}
+            if thumb_rel_path and thumb_raw_bytes:
+                files_map[thumb_rel_path] = thumb_raw_bytes
 
-    labels = [lb for lb in (["INTRADAY", "MARKET NEWS"] + (["STOCKS RESULT"] if upcoming_today else [])) if lb in APPROVED_LABELS][:3]
-    if not POST_TO_WEBSITE:
-        log.info("ℹ️ POST_TO_WEBSITE=false; skipping publish.")
-        return
+            idx_bytes = self._build_merged_index_bytes(post_index_entry)
+            files_map[PRIMARY_INDEX_PATH] = idx_bytes
+            files_map[BACKUP_INDEX_PATH] = idx_bytes
+            files_map["sitemap.xml"] = self._build_updated_sitemap_bytes([post_url], lastmod=now.strftime("%Y-%m-%d"))
+            files_map["news-sitemap.xml"] = self._build_updated_news_sitemap_bytes(
+                [{"url": post_url, "title": title, "language": "en"}],
+                pub_dt=now,
+            )
+            self._commit_files_atomic(files_map, f"Publish post: {title[:60]}")
 
-    try:
-        pub_res = publish_multilingual_to_website(
-            lang_payloads=lang_payloads,
-            labels=labels,
-            thumb_url="",
+        self._run_with_conflict_retry(_do_atomic_publish)
+
+        return {
+            "ok": True,
+            "url": post_url,
+            "path": post_path,
+            "thumbnail": final_thumb_url,
+        }
+
+    def publish_multilingual_post(
+        self,
+        lang_payloads: dict[str, dict],
+        labels: list[str] | None = None,
+        thumb_url: str = "",
+        local_thumb_path: str | None = None,
+        thumb_bytes: bytes | None = None,
+        thumb_ext: str = "jpg",
+        custom_slug: str | None = None,
+    ) -> dict:
+        if "en" not in lang_payloads or not lang_payloads["en"].get("title"):
+            raise ValueError("publish_multilingual_post requires at least an 'en' payload with 'title'.")
+
+        now = datetime.datetime.now(IST_TZ)
+        iso_str = now.isoformat(timespec="seconds")
+        en_title = str(lang_payloads["en"]["title"]).strip()
+        slug = custom_slug or f"{self.slugify(en_title)}-{now.strftime('%H%M%S')}"
+
+        active_langs = [lc for lc in LANG_ORDER if lc in lang_payloads and lang_payloads[lc].get("body_html")]
+        file_paths = {}
+        public_urls = {}
+
+        for lc in active_langs:
+            prefix = "" if lc == "en" else f"{lc}/"
+            fpath = f"{prefix}posts/{now.year}/{now.month:02d}/{slug}.html"
+            pub_rel = f"{prefix}posts/{now.year}/{now.month:02d}/{slug}" if self.use_clean_urls else fpath
+            file_paths[lc] = fpath
+            public_urls[lc] = urljoin(self.site_base_url + "/", pub_rel)
+
+        final_thumb_url, thumb_rel_path, thumb_raw_bytes = self._prepare_thumb_asset(
+            now=now,
+            slug=slug,
+            thumb_url=thumb_url,
             local_thumb_path=local_thumb_path,
+            thumb_bytes=thumb_bytes,
+            thumb_ext=thumb_ext,
         )
-    except Exception as exc:
-        log.warning("⚠️ Website Publish Error: %s", exc)
-        return
 
-    live_url = pub_res.get("url", "")
-    all_urls = pub_res.get("urls", {"en": live_url})
-    if live_url:
-        save_key_in_db(save_key, verified["seo_title"], live_url)
-        log.info("✅ Published 5-LANGUAGE Live NSE/BSE Intraday Report in 1 Atomic Commit:")
-        for lc, u in all_urls.items():
-            log.info("   🔗 [%s] %s", lc.upper(), u)
+        built_pages = {}
+        clean_descs = {}
+        for lc in active_langs:
+            item = lang_payloads[lc]
+            l_title = str(item.get("title") or en_title).strip()
+            l_body = str(item.get("body_html") or "")
+            l_url = public_urls[lc]
 
-        gu_url = all_urls.get("gu") or live_url
-        tg_txt = (
-            f"📊 <b>{html.escape(verified['seo_title'])}</b>\n\n"
-            f"{html.escape(verified.get('gujarati_telegram_note', ''))}\n\n"
-            f'🌐 <a href="{html.escape(gu_url, quote=True)}"><b>ગુજરાતીમાં પૂરો રિપોર્ટ વાંચો</b></a>\n'
-            f'🔗 <a href="{html.escape(live_url, quote=True)}">English | हिन्दी | தமிழ் | తెలుగు</a>\n\n'
-            f"✅ <b>Market Munafa</b> (માત્ર શૈક્ષણિક માહિતી, રોકાણની સલાહ નથી)"
-        )
-        send_telegram_alert(tg_txt, local_thumb_path=local_thumb_path, photo_url=movers_chart)
-    else:
-        log.warning("⚠️ Website publish failed for Intraday report.")
+            if thumb_url and thumb_url in l_body and final_thumb_url != thumb_url:
+                l_body = l_body.replace(thumb_url, final_thumb_url)
+            l_body = l_body.replace("__MM_THUMB_URL__", final_thumb_url)
+            l_body = l_body.replace("__MM_POST_URL__", l_url)
+            for code in LANG_ORDER:
+                ph = f"__MM_URL_{code.upper()}__"
+                l_body = l_body.replace(ph, public_urls.get(code, public_urls["en"]))
+
+            l_body = self._inject_schema_url(l_body, l_url, in_language=LANG_META[lc]["html_lang"])
+
+            l_desc = self.truncate_text(
+                item.get("description") or self._plain_text_from_html(l_body),
+                max_len=155,
+                lang_code=lc,
+            )
+            clean_descs[lc] = l_desc
+
+            page_html = self.build_post_html(
+                title=l_title,
+                body_html=l_body,
+                labels=labels,
+                description=l_desc,
+                thumb_url=final_thumb_url,
+                canonical_url=l_url,
+                published_iso=iso_str,
+                lang_code=lc,
+                hreflang_urls=public_urls if len(active_langs) > 1 else None,
+            )
+            self._validate_final_page_html(
+                page_html,
+                l_url,
+                require_hreflang=(len(active_langs) > 1),
+            )
+            built_pages[lc] = (l_title, page_html)
+
+        langs_index_meta = {}
+        for lc in active_langs:
+            l_title, _ = built_pages[lc]
+            langs_index_meta[lc] = {
+                "title": l_title,
+                "url": public_urls[lc],
+                "excerpt": clean_descs[lc],
+            }
+
+        post_index_entry = {
+            "title": en_title,
+            "slug": slug,
+            "url": public_urls["en"],
+            "labels": labels or ["MARKET NEWS"],
+            "category": (labels[0] if labels else "MARKET NEWS"),
+            "excerpt": clean_descs["en"],
+            "description": clean_descs["en"],
+            "thumb": final_thumb_url,
+            "thumbnail": final_thumb_url,
+            "date": now.strftime("%d %b %Y"),
+            "iso_date": iso_str,
+            "langs": langs_index_meta,
+        }
+
+        def _do_atomic_multilingual_publish():
+            files_map = {}
+            if thumb_rel_path and thumb_raw_bytes:
+                files_map[thumb_rel_path] = thumb_raw_bytes
+
+            for lc in active_langs:
+                _, page_html = built_pages[lc]
+                files_map[file_paths[lc]] = page_html.encode("utf-8")
+
+            idx_bytes = self._build_merged_index_bytes(post_index_entry)
+            files_map[PRIMARY_INDEX_PATH] = idx_bytes
+            files_map[BACKUP_INDEX_PATH] = idx_bytes
+
+            files_map["sitemap.xml"] = self._build_updated_sitemap_bytes(
+                [public_urls[lc] for lc in active_langs],
+                lastmod=now.strftime("%Y-%m-%d"),
+            )
+            files_map["news-sitemap.xml"] = self._build_updated_news_sitemap_bytes(
+                [
+                    {
+                        "url": public_urls[lc],
+                        "title": built_pages[lc][0],
+                        "language": LANG_META[lc]["news_lang"],
+                    }
+                    for lc in active_langs
+                ],
+                pub_dt=now,
+            )
+
+            langs_tag = "/".join(lc.upper() for lc in active_langs)
+            self._commit_files_atomic(
+                files_map,
+                f"Publish [{langs_tag}] post: {en_title[:50]}",
+            )
+
+        self._run_with_conflict_retry(_do_atomic_multilingual_publish)
+
+        return {
+            "ok": True,
+            "url": public_urls["en"],
+            "urls": public_urls,
+            "paths": file_paths,
+            "thumbnail": final_thumb_url,
+        }
 
 
-if __name__ == "__main__":
-    run_intraday_bot()
+_DEFAULT_PUBLISHER = None
+
+
+def _get_publisher() -> WebPublisher:
+    global _DEFAULT_PUBLISHER
+    if _DEFAULT_PUBLISHER is None:
+        _DEFAULT_PUBLISHER = WebPublisher()
+    return _DEFAULT_PUBLISHER
+
+
+def fetch_existing_posts(limit: int = 50) -> list[dict]:
+    return _get_publisher().fetch_existing_posts(limit=limit)
+
+
+def publish_to_website(
+    title: str,
+    article_html: str,
+    labels: list[str] | None = None,
+    meta_desc: str = "",
+    thumb_url: str = "",
+    local_thumb_path: str | None = None,
+) -> str:
+    res = _get_publisher().publish_post(
+        title=title,
+        body_html=article_html,
+        labels=labels,
+        description=meta_desc,
+        thumb_url=thumb_url,
+        local_thumb_path=local_thumb_path,
+    )
+    return res["url"]
+
+
+def publish_multilingual_to_website(
+    lang_payloads: dict[str, dict],
+    labels: list[str] | None = None,
+    thumb_url: str = "",
+    local_thumb_path: str | None = None,
+    custom_slug: str | None = None,
+) -> dict:
+    return _get_publisher().publish_multilingual_post(
+        lang_payloads=lang_payloads,
+        labels=labels,
+        thumb_url=thumb_url,
+        local_thumb_path=local_thumb_path,
+        custom_slug=custom_slug,
+    )
+
+
+def update_order_tracker(order_entry: dict) -> None:
+    _get_publisher().upsert_order_tracker_entry(order_entry)
