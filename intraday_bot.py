@@ -10,6 +10,7 @@ import logging
 import sqlite3
 import warnings
 import urllib.parse
+import xml.etree.ElementTree as ET
 from collections import deque
 from datetime import datetime, timedelta, timezone
 
@@ -44,13 +45,12 @@ from web_publisher import fetch_existing_posts, publish_multilingual_to_website
 # ==========================================
 IST_TZ = timezone(timedelta(hours=5, minutes=30))
 
-BLOG_BASE_URL = (
+SITE_BASE_URL = (
     os.environ.get("SITE_BASE_URL")
-    or os.environ.get("BLOG_BASE_URL")
     or "https://marketmunafa.com"
 ).strip('"\' ').rstrip("/")
 
-SITE_LOGO_URL = os.environ.get("SITE_LOGO_URL", f"{BLOG_BASE_URL}/logo.png").strip('"\' ')
+SITE_LOGO_URL = os.environ.get("SITE_LOGO_URL", f"{SITE_BASE_URL}/logo.png").strip('"\' ')
 AUTHOR_NAME = os.environ.get("AUTHOR_NAME", "Sachin Patel").strip('"\' ')
 
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip('"\' ')
@@ -82,7 +82,7 @@ AUTHOR_IMAGE_CANDIDATES = ["1001185905_2.png", "author.png", "1001185905.png", "
 
 REQUIRED_TOTAL_SCORE = 200
 MAX_AUDIT_FIX_ROUNDS = 4
-MIN_ENGLISH_WORDS = 480
+MIN_ENGLISH_WORDS = 430
 DB_PATH = os.environ.get("INTRADAY_DB_PATH", "intraday_seen.sqlite3")
 DRAFT_CACHE_FILE = os.environ.get("INTRADAY_DRAFT_CACHE", ".intraday_draft_cache.json")
 POST_TO_WEBSITE = os.environ.get("POST_TO_WEBSITE", "true").lower() == "true"
@@ -115,7 +115,7 @@ LANG_UI = {
         "name": "English", "btn": "English", "in_lang": "en-IN",
         "font_css": "'Inter', 'Segoe UI', Roboto, Arial, sans-serif",
         "snapshot_lbl": "Market Data Snapshot", "source_lbl": "Source: NSE & BSE Official Data",
-        "summary_lbl": "Executive Summary", "highlights_lbl": "Key Intraday Technical Highlights",
+        "summary_lbl": "Quick Take", "highlights_lbl": "Key Levels & Movers to Watch",
         "glance_lbl": "Session Setup at a Glance", "faq_lbl": "Frequently Asked Questions",
         "chart_lbl": "Active NSE Movers: Large, Mid & Small Cap Visual Chart",
         "idx_title": "Nifty 50 & Bank Nifty Standard Pivot Levels",
@@ -147,7 +147,7 @@ LANG_UI = {
         "name": "Gujarati", "btn": "ગુજરાતી", "in_lang": "gu-IN",
         "font_css": "'Noto Sans Gujarati', 'Inter', 'Segoe UI', Roboto, Arial, sans-serif",
         "snapshot_lbl": "માર્કેટ ડેટા સમય", "source_lbl": "સ્ત્રોત: NSE અને BSE સત્તાવાર ડેટા",
-        "summary_lbl": "મુખ્ય સારાંશ", "highlights_lbl": "આજના ઇન્ટ્રાડે સેટઅપની મુખ્ય બાબતો",
+        "summary_lbl": "ટૂંકમાં", "highlights_lbl": "આજે ધ્યાનમાં રાખવા જેવા મુખ્ય લેવલ્સ",
         "glance_lbl": "એક નજરમાં આજનું બજાર", "faq_lbl": "વારંવાર પૂછાતા પ્રશ્નો (FAQs)",
         "chart_lbl": "સક્રિય NSE શેર્સ: Large, Mid અને Small Cap ચાર્ટ",
         "idx_title": "Nifty 50 અને Bank Nifty સ્ટાન્ડર્ડ પિવોટ લેવલ્સ",
@@ -179,7 +179,7 @@ LANG_UI = {
         "name": "Hindi", "btn": "हिन्दी", "in_lang": "hi-IN",
         "font_css": "'Noto Sans Devanagari', 'Inter', 'Segoe UI', Roboto, Arial, sans-serif",
         "snapshot_lbl": "मार्केट डेटा समय", "source_lbl": "स्रोत: NSE और BSE आधिकारिक डेटा",
-        "summary_lbl": "मुख्य सारांश", "highlights_lbl": "आज के इंट्राडे सेटअप की प्रमुख बातें",
+        "summary_lbl": "संक्षेप में", "highlights_lbl": "आज के मुख्य लेवल्स और शेयर",
         "glance_lbl": "एक नज़र में आज का बाज़ार", "faq_lbl": "अक्सर पूछे जाने वाले सवाल (FAQs)",
         "chart_lbl": "सक्रिय NSE शेयर: Large, Mid और Small Cap चार्ट",
         "idx_title": "Nifty 50 और Bank Nifty स्टैंडर्ड पिवट लेवल्स",
@@ -293,6 +293,8 @@ BANNED_AI_AND_POLICY_PHRASES = [
     "double-edged sword", "landscape of", "in today's fast-paced", "it is worth noting",
     "it is crucial to note", "paving the way", "all eyes are on", "only time will tell",
     "market participants tracking the counter", "remains to be seen",
+    "in a significant development", "in a major development", "further cementing",
+    "marks a major milestone", "serving as a catalyst", "looking ahead,", "poised to benefit",
     "guaranteed profit", "guaranteed return", "sure shot", "jackpot call",
     "buy now", "strong buy call", "sell now", "target price", "price target",
     "100% profit", "risk-free profit", "multibagger guaranteed",
@@ -302,20 +304,54 @@ BANNED_AI_AND_POLICY_PHRASES = [
     "આ કાઉન્ટર પર નજર રાખતા", "બૌર્સીસ", "formal ઘોષણા",
     "முடிவாக கூறினால்", "குறிப்பிடத்தக்கது என்னவென்றால்",
     "ముగింపులో", "గమనించదగిన విషయం ఏమిటంటే",
+    # Fake / unverified attributions (zero hallucination policy)
+    "market observers note", "market observers say", "market observers point out",
+    "analysts say", "analysts note", "experts say", "experts believe", "sources say",
+    "બજારના નિરીક્ષકો", "નિષ્ણાતોનું માનવું છે",
+    "बाजार पर्यवेक्षकों", "विशेषज्ञों का मानना है",
+    # Subtle AI connectors & corporate fillers that make text feel bot-written
+    "moreover,", "furthermore,", "additionally,", "notably,", "crucially,",
+    "in essence,", "ultimately,", "to sum up,", "key takeaways", "executive summary",
+    "let's dive", "dive into", "vibrant", "synergy", "cutting-edge", "seamless",
+    "unlock the potential", "in the realm of", "spearhead", "boasts",
+    "operational efficiency", "growth trajectory", "healthy momentum",
+    "showcasing its", "demonstrating its", "underscoring its", "amidst a",
+    "robust technical setup", "navigate the session",
+    "વધુમાં જણાવીએ તો", "ખાસ નોંધનીય છે કે", "એકંદરે જોઈએ તો", "સરવાળે કહીએ તો",
+    "इसके अलावा,", "अधिक महत्वपूर्ण बात यह है", "संक्षेप में कहें तो", "कुल मिलाकर देखें तो",
 ]
+
+DANGLING_META_ENDINGS = {
+    "for", "of", "the", "a", "an", "to", "in", "on", "at", "by", "from", "with",
+    "and", "or", "worth", "under", "as", "into", "over", "across", "via", "about",
+    "key", "major", "fresh", "latest", "official", "technical", "intraday", "strong",
+    "active", "indian", "domestic", "global", "various", "multiple", "several",
+}
 
 AUTO_REPLACE_CLICHES = [
     (r"\btestament to\b", "reflection of"),
     (r"\bpaving the way for\b", "opening room for"),
-    (r"\bgame-changer\b", "key catalyst"),
+    (r"\bgame-changer\b", "key trigger"),
     (r"\bdelve into\b", "look at"),
-    (r"\bit is worth noting that\b", "Notably,"),
-    (r"\bit is crucial to note that\b", "Importantly,"),
+    (r"\bin a significant development,?\s*", ""),
+    (r"\bin a major development,?\s*", ""),
+    (r"\bit is worth noting that\b", ""),
+    (r"\bit is crucial to note that\b", ""),
     (r"\bin conclusion,?\s*", ""),
     (r"\bin summary,?\s*", ""),
+    (r"\blooking ahead,?\s*", ""),
     (r"\ball eyes are on\b", "traders are watching"),
     (r"\bonly time will tell\b", "opening-hour price action will decide"),
     (r"\blandscape of\b", "setup of"),
+    (r"\bmoreover,\s*", "Also, "),
+    (r"\bfurthermore,\s*", "On top of that, "),
+    (r"\badditionally,\s*", "Also, "),
+    (r"\bnotably,\s*", ""),
+    (r"\bamidst\b", "amid"),
+    (r"\bshowcasing\b", "showing"),
+    (r"\bdemonstrating\b", "showing"),
+    (r"\boperational efficiency\b", "better cost control"),
+    (r"\bgrowth trajectory\b", "growth pace"),
 ]
 
 ARABIC_URDU_RE = re.compile(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]")
@@ -532,13 +568,17 @@ def clean_meta_description(text, max_len=155, lang_code="en"):
         if s and s[-1] not in ".!?।":
             s += end_punct
         return s
+    sentence_cut = re.split(r"(?<=[.!?।])\s+", s)
+    if sentence_cut and 90 <= len(sentence_cut[0]) <= max_len:
+        return sentence_cut[0].strip()
     cut = s[:max_len].rsplit(" ", 1)[0].rstrip(" ,;:-–—")
     if lang_code == "en":
-        dangling = {"for", "of", "the", "a", "an", "to", "in", "on", "at", "by", "from", "with", "and", "or", "worth", "under", "as"}
         parts = cut.split()
-        while parts and parts[-1].lower().strip(".,;:") in dangling:
+        while parts and re.sub(r"[^a-z]", "", parts[-1].lower()) in DANGLING_META_ENDINGS:
             parts.pop()
         cut = " ".join(parts).rstrip(" ,;:-–—")
+    if not cut:
+        cut = s[:max_len].strip().rstrip(" ,;:-–—")
     if cut and cut[-1] not in ".!?।":
         cut += end_punct
     return cut
@@ -1285,7 +1325,7 @@ def get_after_hours_order_posts(recent_posts, max_count=None):
             in_window = (cutoff_dt <= post_dt <= end_dt) if end_dt is not None else (post_dt >= cutoff_dt)
             if in_window:
                 if url.startswith("/"):
-                    url = f"{BLOG_BASE_URL}{url}"
+                    url = f"{SITE_BASE_URL}{url}"
                 norm_url = url.rstrip("/").lower()
                 if norm_url in seen_urls:
                     continue
@@ -1488,7 +1528,72 @@ def flatten_pack(pack):
     return " ".join(parts)
 
 
-def run_hard_python_gate_en(en_bundle):
+def fetch_live_intraday_trending_queries() -> list[str]:
+    """Google Trends India RSS + Google Suggest (gl=in) પરથી આજના ટ્રેડર્સ શું સર્ચ કરી રહ્યા છે તે SEBI-સેફ ક્વેરીઝ લાવે છે."""
+    raw_queries = []
+    seen_low = set()
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+
+    def _add_q(q_txt):
+        q_clean = " ".join(str(q_txt or "").split()).strip()
+        if not q_clean or len(q_clean) < 4:
+            return
+        low = q_clean.lower()
+        if low not in seen_low:
+            seen_low.add(low)
+            raw_queries.append(q_clean)
+
+    try:
+        r = requests.get("https://trends.google.com/trending/rss?geo=IN", headers=headers, timeout=6)
+        if r.status_code == 200 and r.content:
+            root = ET.fromstring(r.content)
+            for item in root.findall(".//item"):
+                t_el = item.find("title")
+                if t_el is not None and t_el.text:
+                    t_txt = t_el.text.strip()
+                    if any(k in t_txt.lower() for k in ("nifty", "sensex", "bank nifty", "share market", "stock market", "stocks to watch")):
+                        _add_q(t_txt)
+    except Exception:
+        pass
+
+    for seed in ("nifty 50 levels today", "bank nifty pivot today", "stocks to watch today india", "nse pre open movers"):
+        try:
+            ac_url = (
+                "https://suggestqueries.google.com/complete/search"
+                f"?client=firefox&gl=in&hl=en&q={urllib.parse.quote(seed)}"
+            )
+            resp = requests.get(ac_url, headers=headers, timeout=5)
+            if resp.status_code == 200:
+                payload = resp.json()
+                suggestions = payload[1] if isinstance(payload, list) and len(payload) > 1 else []
+                for s in suggestions[:3]:
+                    _add_q(s)
+        except Exception:
+            continue
+
+    unsafe_terms = ("target", "buy call", "sell call", "prediction", "jackpot", "sure shot", "multibagger", "tomorrow prediction")
+    safe_queries = [q for q in raw_queries if not any(u in q.lower() for u in unsafe_terms)]
+    return safe_queries[:6]
+
+
+def verify_intraday_numbers_en(en_bundle, context_data=None):
+    """અંગ્રેજી ઇન્ટ્રાડે રિપોર્ટમાં Nifty 50 / Bank Nifty ના મુખ્ય આંકડા વેરિફાઇડ ડેટા સાથે મેચ થાય છે કે નહીં તે ચેક કરે છે."""
+    errs = []
+    if not context_data:
+        return errs
+    pack = en_bundle.get("en_pack") or {}
+    flat_nc = flatten_pack({**pack, "seo_title": en_bundle.get("seo_title", ""), "meta_description": en_bundle.get("meta_description", "")}).replace(",", "")
+    for idx in (context_data.get("indices") or []):
+        name = str(idx.get("name") or "")
+        spot = str(idx.get("level") or "").replace(",", "").split(".")[0]
+        pp = str(idx.get("pivot") or "").replace(",", "").split(".")[0]
+        if spot and spot.isdigit() and len(spot) >= 4:
+            if spot not in flat_nc and (not pp or pp not in flat_nc):
+                errs.append(f"NUMERIC PARITY: Verified {name} level ({idx.get('level')} / Pivot {idx.get('pivot')}) is missing or mismatched in the English report.")
+    return errs
+
+
+def run_hard_python_gate_en(en_bundle, context_data=None):
     failures = []
     pack = en_bundle.get("en_pack") or {}
     seo_t = str(en_bundle.get("seo_title", "")).strip()
@@ -1499,15 +1604,19 @@ def run_hard_python_gate_en(en_bundle):
     if len(seo_t) < 40 or len(seo_t) > 82:
         failures.append(f"seo_title length ({len(seo_t)}) must be 44-78 chars for Google Discover/News CTR.")
     if len(meta_d) < 105 or len(meta_d) > 155 or meta_d[-1] not in ".!?":
-        failures.append(f"meta_description ({len(meta_d)} chars) must be a complete 110-152 char sentence ending with a period.")
+        failures.append(f"meta_description ({len(meta_d)} chars) must be a complete 110-148 char sentence ending with a period.")
+    else:
+        last_word = re.sub(r"[^a-z]", "", meta_d.split()[-1].lower())
+        if last_word in DANGLING_META_ENDINGS:
+            failures.append(f"meta_description ends abruptly on an incomplete word ('...{meta_d[-30:]}'). Rewrite as a complete sentence under 148 chars.")
 
     flat = flatten_pack({**pack, "seo_title": seo_t, "meta_description": meta_d})
     en_words = len(re.findall(r"[A-Za-z0-9]+", flat))
     if en_words < MIN_ENGLISH_WORDS:
         failures.append(f"English report too short ({en_words} words; minimum {MIN_ENGLISH_WORDS} required).")
 
-    if len(pack.get("highlights") or []) < 4 or len(pack.get("hooks") or []) < 4:
-        failures.append("English highlights and hooks must each have 4 crisp factual points.")
+    if len(pack.get("highlights") or []) < 4:
+        failures.append("English highlights must have 4 crisp factual points.")
     if len(pack.get("sections") or []) < 3:
         failures.append("English pack must have 3 distinct, non-repetitive sections.")
     if len(pack.get("faqs") or []) < 3:
@@ -1519,6 +1628,8 @@ def run_hard_python_gate_en(en_bundle):
     banned = [p for p in BANNED_AI_AND_POLICY_PHRASES if p in flat.lower()]
     if banned:
         failures.append(f"AI clichés or policy-violating phrases found in English: {banned}.")
+
+    failures.extend(verify_intraday_numbers_en(en_bundle, context_data=context_data))
 
     return (100 if not failures else max(0, 100 - len(failures) * 15)), failures
 
@@ -1545,8 +1656,8 @@ def run_hard_python_gate_native(lang_pack, lang_code):
     if lead_c < 25 or lead_r < 0.35:
         failures.append(f"{lname} lead must be written naturally in {lname} script (chars={lead_c}, ratio={lead_r:.2f}).")
 
-    if len(lang_pack.get("highlights") or []) < 4 or len(lang_pack.get("hooks") or []) < 4:
-        failures.append(f"{lname} highlights and hooks must each have 4 crisp points.")
+    if len(lang_pack.get("highlights") or []) < 4:
+        failures.append(f"{lname} highlights must have 4 crisp factual points.")
 
     secs = lang_pack.get("sections") or []
     if len(secs) < 3:
@@ -1582,10 +1693,11 @@ def run_hard_python_gate_native(lang_pack, lang_code):
     return (100 if not failures else max(0, 100 - len(failures) * 15)), failures
 
 
-def step1_draft_english_report(topic_label, context_data, today_str, cutoff_label, dynamic_angle):
+def step1_draft_english_report(topic_label, context_data, today_str, cutoff_label, dynamic_angle, trending_queries=None):
+    trends_line = ", ".join(trending_queries or []) or "Nifty 50 levels today, Bank Nifty pivot levels, NSE pre-open stocks, stocks to watch today"
     prompt = f"""
-You are a veteran Mumbai stock-market journalist writing the crisp morning intraday desk briefing for Mint / Business Standard.
-Write ONE 100% HUMAN-WRITTEN, original Intraday Technical & Multi-Segment Pivot Data report for {today_str}.
+You are Sachin Patel, an Indian equity analyst and market writer sharing the morning intraday desk briefing directly with retail traders in plain, clear, 100% HUMAN language.
+Write ONE original, natural, human-sounding Intraday Technical & Multi-Segment Pivot Data briefing for {today_str} — NEVER like an AI bot, corporate press release, or textbook summary.
 
 ASSIGNED MORNING DESK ANGLE:
 {dynamic_angle}
@@ -1596,11 +1708,20 @@ COVERAGE REQUIREMENTS:
 3. Stocks in Focus with major orders announced during the off-market window ({cutoff_label}) (educational watchlist only).
 4. Active Large Cap, Mid Cap & Small Cap NSE movers.
 
-HUMAN JOURNALISM & SEBI RULES:
-- Use active, plain Indian business English — crisp 2-3 sentence paragraphs (avoid stiff AI words like "delve into", "testament to", "all eyes are on", "market participants tracking the counter", "remains to be seen", "in conclusion").
-- Zero buy/sell tips, zero trading verdict, zero price targets, zero guaranteed profit claims, zero markdown (** or ##).
-- Write "a ₹472 crore order" or "a Rs 472 crore order" — NEVER "an Rs".
-- Match EVERY single number 100% with the verified NSE/BSE data below. Total English words: 520-660 words.
+HOW A REAL HUMAN WRITES (ZERO AI / ZERO ROBOTIC TONE):
+- WRITE LIKE A HUMAN, NOT A BOT: Use plain, everyday words. Mix short 8–12 word sentences with medium 18–22 word sentences. Starting an occasional sentence with "And", "But", or "Still" sounds natural and direct.
+- ANSWER FIRST, NO FLUFF: Put Nifty 50 and Bank Nifty live spot + central Pivot (PP) right in the first two sentences. Every paragraph must add a fresh detail — ZERO repeating the same numbers again and again.
+- NATURAL HUMAN HEADINGS: Write headings the way a trader actually checks the screen — e.g. "Where Nifty 50 and Bank Nifty Stand Today", "Pre-Open Buying Pockets and Overnight Order Wins", "Active Large, Mid and Small Cap Movers to Track" — NEVER stiff corporate headings like "Intraday Technical Overview".
+- KILL ALL AI WORDS & CONNECTORS: NEVER use "moreover,", "furthermore,", "additionally,", "notably,", "crucially,", "in essence,", "ultimately,", "delve into", "testament to", "paving the way", "game-changer", "all eyes are on", "market participants tracking the counter", "remains to be seen", "in conclusion", "in summary", "looking ahead,", "operational efficiency", "growth trajectory", "showcasing", "demonstrating", "robust technical setup", "navigate the session".
+- ZERO FAKE ATTRIBUTIONS: NEVER write "Market observers note", "Analysts say", "Experts believe", or "Sources say". Cite only the verified NSE/BSE figures below.
+- GOOGLE TRENDS & LIVE TRADER QUERIES (POLICY-SAFE):
+  Current Indian trader search queries: {trends_line}
+  Directly answer these real trader questions cleanly inside your sections and 3 FAQs without keyword stuffing or buy/sell tips.
+- STRICT SEBI & NUMERIC ACCURACY:
+  • Zero buy/sell tips, zero trading verdict, zero price targets, zero guaranteed profit claims, zero markdown (** or ##).
+  • Write "a ₹472 crore order" or "a Rs 472 crore order" — NEVER "an Rs".
+  • Match EVERY single number 100% with the verified NSE/BSE data below. Total English words: 480-600 words.
+  • Write `meta_description` as ONE complete 115-145 character sentence ending cleanly with a period.
 
 VERIFIED LIVE NSE/BSE DATA ({topic_label}):
 {json.dumps(context_data, ensure_ascii=False)}
@@ -1608,17 +1729,16 @@ VERIFIED LIVE NSE/BSE DATA ({topic_label}):
 Return ONLY valid JSON:
 {{
   "seo_title": "Crisp 48-74 char factual Google Discover/News headline for {today_str} starting with Nifty 50, Bank Nifty",
-  "meta_description": "Complete 120-148 char English sentence summarizing Nifty 50, Bank Nifty pivot levels and stocks in focus, ending with a period.",
+  "meta_description": "Complete 115-146 char English sentence summarizing Nifty 50, Bank Nifty pivot levels and stocks in focus, ending cleanly with a period.",
   "thumb_headline": "Crisp 3-6 word factual English headline for thumbnail",
   "thumb_badge": "INTRADAY PIVOTS",
   "en_pack": {{
     "lead": "55-75 word crisp newsroom lead covering Nifty 50, Bank Nifty, Pre-Open demand, and off-market order stocks.",
     "highlights": ["Fact-rich highlight 1", "Highlight 2", "Highlight 3", "Highlight 4"],
-    "hooks": ["Actionable data checkpoint 1", "Checkpoint 2", "Checkpoint 3", "Checkpoint 4"],
     "sections": [
-      {{"heading": "Fresh Story-Specific Heading for Nifty 50 & Bank Nifty Pivots ({today_str})", "body": "130-165 words in crisp 2-3 sentence paragraphs (use \\n\\n between paragraphs)."}},
-      {{"heading": "Fresh Story-Specific Heading for Pre-Open Demand & After-Hours Orders", "body": "140-175 words in crisp 2-3 sentence paragraphs (use \\n\\n between paragraphs)."}},
-      {{"heading": "Fresh Story-Specific Heading for Large, Mid & Small Cap Active Movers", "body": "130-165 words in crisp 2-3 sentence paragraphs (use \\n\\n between paragraphs)."}}
+      {{"heading": "Natural Human Heading on Nifty 50 & Bank Nifty Levels ({today_str})", "body": "140-175 words in plain, direct 2-3 sentence paragraphs (use \\n\\n between paragraphs)."}},
+      {{"heading": "Natural Human Heading on Pre-Open Buying & Off-Market Order Stocks", "body": "145-180 words in plain, direct 2-3 sentence paragraphs (use \\n\\n between paragraphs)."}},
+      {{"heading": "Natural Human Heading on Active Large, Mid & Small Cap Movers", "body": "140-175 words in plain, direct 2-3 sentence paragraphs (use \\n\\n between paragraphs)."}}
     ],
     "faqs": [
       {{"q": "What are the key Nifty 50 and Bank Nifty pivot levels for {today_str}?", "a": "Direct 2-sentence factual answer."}},
@@ -1629,7 +1749,7 @@ Return ONLY valid JSON:
 }}
 """
     for attempt in range(1, 4):
-        raw = parse_json_safely(call_ai_json(prompt, temperature=0.35))
+        raw = parse_json_safely(call_ai_json(prompt, temperature=0.45))
         if raw and raw.get("en_pack"):
             return clean_grammar_typos(enforce_english_digits(raw), lang_hint="en")
         log.warning("   ⚠️ [EN] Draft JSON attempt %d/3 failed; retrying...", attempt)
@@ -1638,11 +1758,15 @@ Return ONLY valid JSON:
 
 
 def audit_and_fix_english_report(en_bundle, context_data, py_failures):
-    alerts = "CRITICAL PYTHON GATE ERRORS TO FIX 100%:\n- " + "\n- ".join(py_failures) if py_failures else "Python Gate passed 100/100! Now do a ruthless Chief Editor & Human-Voice audit — remove any AI-sounding phrasing, verify every number against NSE/BSE data, and keep tone sharp and SEBI-neutral."
+    alerts = "CRITICAL PYTHON GATE ERRORS TO FIX 100%:\n- " + "\n- ".join(py_failures) if py_failures else "Python Gate passed 100/100! Now do a ruthless Chief Editor & Human-Voice audit — kill any subtle AI transitions ('moreover,', 'furthermore,', 'additionally,', 'notably,') or robotic phrasing, verify every number against NSE/BSE data, and keep tone crisp, plain, and SEBI-neutral."
     prompt = f"""
 You are the Ruthless Chief Editor of 'Market Munafa'. Audit and polish this English Intraday report JSON against the Verified Live NSE/BSE Data.
 {alerts}
-Give `"editor_score": 100` AND `"issues_found": []` ONLY when every number, grammar rule (never "an Rs"), human newsroom tone, and SEBI neutrality is 100% flawless.
+CHECKLIST:
+1. 0% NUMERIC ERROR: Every Nifty 50, Bank Nifty, S1, PP, R1, Pre-Open, and stock move figure must match the Verified Data 100%.
+2. 100% HUMAN VOICE: Remove ALL AI connectors ("moreover,", "furthermore,", "additionally,", "notably,", "in conclusion", "looking ahead,", "showcasing", "demonstrating") and fake attributions ("Market observers note", "Analysts say"). Keep crisp 2-3 sentence paragraphs (`\\n\\n` between paragraphs) and plain everyday English.
+3. META & SEBI CHECK: Confirm `meta_description` is a complete 115-146 char sentence (never cut off mid-phrase), never write "an Rs", and keep ZERO buy/sell calls or price targets.
+Give `"editor_score": 100` AND `"issues_found": []` ONLY when ZERO errors and ZERO AI-sounding lines remain.
 Return ONLY valid JSON containing all keys of the input object PLUS `"editor_score"` (int 0-100) and `"issues_found"` (list).
 
 VERIFIED DATA: {json.dumps(context_data, ensure_ascii=False)}
@@ -1655,30 +1779,32 @@ CURRENT ENGLISH BUNDLE: {json.dumps(en_bundle, ensure_ascii=False)}
 def _get_native_intraday_rules(lang_code):
     if lang_code == "gu":
         return (
-            "Divya Bhaskar Business / Gujarat Samachar Business",
+            "Divya Bhaskar Business / Gujarat Samachar Business (natural everyday Gujarati)",
             "- PURE GUJARATI SCRIPT ONLY: ZERO Hindi (`कि`), Urdu/Arabic, Tamil, or Telugu characters.\n"
-            "- Write warm, crisp everyday Gujarati used by Gujarati stock-market readers today — ZERO literal word-for-word translation.\n"
-            "- Use natural terms: `શેરબજારમાં` (NOT `બૌર્સીસ`), `પ્રાજ ઇન્ડસ્ટ્રીઝ`, `સાંજે 4:00 વાગ્યા પછી`, `કરોડ`, `લાખ`."
+            "- Write the way a knowledgeable Gujarati trader explains today's market setup to another reader in plain, natural Gujarati — NEVER translate English word-for-word.\n"
+            "- Use natural human headings like `આજે Nifty 50 અને Bank Nifty ના કયા લેવલ મહત્વના છે?`, `પ્રી-ઓપન ડિમાન્ડ અને બજાર પછીના નવા ઓર્ડર`, `આજના સક્રિય Large, Mid અને Small Cap શેર્સ`.\n"
+            "- Use everyday terms: `શેરબજારમાં` (NOT `બૌર્સીસ`), `પ્રાજ ઇન્ડસ્ટ્રીઝ`, `સાંજે 4:00 વાગ્યા પછી`, `કરોડ`, `લાખ`. Avoid robotic connectors like `વધુમાં જણાવીએ તો`, `ખાસ નોંધનીય છે કે`, `અંતમાં કહીએ તો`."
         )
     if lang_code == "hi":
         return (
-            "Economic Times Hindi / Mint Hindi",
+            "Economic Times Hindi / Mint Hindi (natural everyday Hindi)",
             "- PURE HINDI DEVANAGARI SCRIPT ONLY: ZERO Gujarati, Urdu/Arabic, Tamil, or Telugu characters.\n"
-            "- Write crisp contemporary Hindi financial journalism — ZERO literal translation.\n"
-            "- Use `शाम 4:00 बजे IST` (NEVER `दोपहर 4:00 PM`), `ऑर्डर` (NEVER `बाजार आदेश`), `करोड़`, `लाख`, accurate gender/verb agreement."
+            "- Write fluent, conversational market Hindi like a real Indian trader-journalist — NEVER translate word-for-word from English.\n"
+            "- Use natural human headings like `आज Nifty 50 और Bank Nifty के कौन से लेवल्स अहम हैं?`, `प्री-ओपन खरीदारी और नए ऑर्डर वाले शेयर`, `आज के सक्रिय Large, Mid और Small Cap शेयर`.\n"
+            "- Use `शाम 4:00 बजे IST` (NEVER `दोपहर 4:00 PM`), `ऑर्डर` (NEVER `बाजार आदेश`), `करोड़`, `लाख`. Avoid robotic fillers like `इसके अलावा,`, `यह ध्यान देने योग्य है कि`, `निष्कर्ष के तौर पर`."
         )
     if lang_code == "ta":
         return (
-            "Dinamalar Business / Dinamani / Vikatan Business (contemporary Tamil)",
+            "Dinamalar Business / Dinamani / Vikatan Business (contemporary spoken-journalism Tamil)",
             "- PURE TAMIL SCRIPT ONLY: ZERO Hindi, Gujarati, Telugu, or Urdu/Arabic characters.\n"
-            "- Write natural, crisp modern Tamil spoken by Chennai stock-market investors — avoid archaic bookish Tamil or robotic translation.\n"
-            "- Use contemporary terms: `பங்குச்சந்தை`, `ஆர்டர்`, `கோடி`, `லட்சம்`, `ஆதரவு (S1)`, `எதிர்ப்பு (R1)`."
+            "- Write natural, crisp modern Tamil spoken by Chennai stock-market investors today — avoid archaic bookish Tamil or robotic word-for-word translation.\n"
+            "- Use clear human headings and everyday terms: `பங்குச்சந்தை`, `ஆர்டர்`, `கோடி`, `லட்சம்`, `ஆதரவு (S1)`, `எதிர்ப்பு (R1)`."
         )
     return (
-        "Eenadu Business / Sakshi Business (contemporary Telugu)",
+        "Eenadu Business / Sakshi Business (contemporary Telugu financial journalism)",
         "- PURE TELUGU SCRIPT ONLY: ZERO Hindi, Gujarati, Tamil, or Urdu/Arabic characters.\n"
-        "- Write crisp, natural modern Telugu used by Hyderabad stock-market readers — avoid robotic literal translation.\n"
-        "- Use contemporary terms: `స్టాక్ మార్కెట్`, `ఆర్డర్`, `కోట్లు`, `లక్షలు`, `సపోర్ట్ (S1)`, `రెసిస్టెన్స్ (R1)`."
+        "- Write crisp, natural modern Telugu used by Hyderabad stock-market readers today — avoid robotic literal translation or bookish phrasing.\n"
+        "- Use clear human headings and everyday terms: `స్టాక్ మార్కెట్`, `ఆర్డర్`, `కోట్లు`, `లక్షలు`, `సపోర్ట్ (S1)`, `రెసిస్టెన్స్ (R1)`."
     )
 
 
@@ -1692,10 +1818,10 @@ You are a veteran native {lname} stock-market journalist writing in the authenti
 Rewrite the verified English Intraday report below into 100% fluent, human-written {lname}.
 
 ZERO-ERROR RULES:
-1. WRITE EVERY SINGLE FIELD (`seo_title`, `meta_description`, `lead`, `highlights`, `hooks`, EVERY section `heading` & `body`, and EVERY FAQ `q` & `a`) IN PURE {lname.upper()} SCRIPT.
-2. SOUND 100% HUMAN: Express every insight naturally like a native {lname} business desk editor. Keep paragraphs short (use \\n\\n between paragraphs in section `body`).
+1. WRITE EVERY SINGLE FIELD (`seo_title`, `meta_description`, `lead`, `highlights`, EVERY section `heading` & `body`, and EVERY FAQ `q` & `a`) IN PURE {lname.upper()} SCRIPT.
+2. SOUND 100% HUMAN: Express every insight naturally like a native {lname} market writer talking straight to retail traders. Mix short and medium sentences; keep paragraphs crisp (use \\n\\n between paragraphs in section `body`).
 {rules}
-3. Keep ALL numbers in English digits (`0-9`) and stock/index names & technical symbols (`Nifty 50`, `Bank Nifty`, `NSE`, `BSE`, `Pivot`, `PP`, `S1`, `R1`, `CMP`, `IEP`) in English.
+3. Keep ALL numbers in English digits (`0-9`) matching the Verified English Master 100%, and keep stock/index names & technical symbols (`Nifty 50`, `Bank Nifty`, `NSE`, `BSE`, `Pivot`, `PP`, `S1`, `R1`, `CMP`, `IEP`) in English. Never invent fake attributions ("બજારના નિરીક્ષકો", "बाजार पर्यवेक्षकों").
 4. Zero buy/sell tips, zero price targets, zero markdown (`**` or `##`). Escape any quotes inside JSON strings properly.
 
 VERIFIED ENGLISH MASTER REPORT:
@@ -1708,7 +1834,6 @@ Return ONLY valid JSON:
     "meta_description": "Complete 95-148 char {lname} meta description sentence for Google Search",
     "lead": "Natural {lname} news lead",
     "highlights": ["H1", "H2", "H3", "H4"],
-    "hooks": ["P1", "P2", "P3", "P4"],
     "sections": [
       {{"heading": "Natural {lname} Heading 1", "body": "Full crisp section (use \\n\\n between paragraphs)"}},
       {{"heading": "Natural {lname} Heading 2", "body": "Full crisp section (use \\n\\n between paragraphs)"}},
@@ -1723,7 +1848,7 @@ Return ONLY valid JSON:
 }}
 """
     for attempt in range(1, 4):
-        raw = parse_json_safely(call_ai_json(prompt, temperature=0.30))
+        raw = parse_json_safely(call_ai_json(prompt, temperature=0.46))
         if raw and raw.get("pack"):
             return clean_grammar_typos(enforce_english_digits(raw), lang_hint=lang_code)
         log.warning("   ⚠️ [%s] Draft JSON attempt %d/3 failed; retrying...", lang_code.upper(), attempt)
@@ -1762,22 +1887,25 @@ def generate_and_verify_5_languages(topic_label, context_data, today_str, today_
     if isinstance(verified_en, dict) and verified_en.get("en_pack") and verified_en.get("seo_title"):
         log.info("♻️ [EN] Reusing verified 200/200 English draft from today's checkpoint cache (0 API calls)!")
     else:
+        trending_queries = fetch_live_intraday_trending_queries()
+        if trending_queries:
+            log.info("📈 Google Trends / Search Queries recovered (%d): %s", len(trending_queries), ", ".join(trending_queries[:4]))
         log.info("✍️ [EN] Drafting human-first English Intraday report...")
-        en_bundle = step1_draft_english_report(topic_label, context_data, today_str, cutoff_label, dynamic_angle)
+        en_bundle = step1_draft_english_report(topic_label, context_data, today_str, cutoff_label, dynamic_angle, trending_queries=trending_queries)
         if not en_bundle or not en_bundle.get("en_pack"):
             return None
         time.sleep(1.2)
 
         verified_en = None
         for rnd in range(1, MAX_AUDIT_FIX_ROUNDS + 1):
-            _, pre_fails = run_hard_python_gate_en(en_bundle)
+            _, pre_fails = run_hard_python_gate_en(en_bundle, context_data=context_data)
             audited = audit_and_fix_english_report(en_bundle, context_data, pre_fails)
             if not audited:
                 time.sleep(2)
                 continue
             ed_score = int(audited.get("editor_score", 0))
             ed_issues = [str(x).strip() for x in (audited.get("issues_found") or []) if str(x).strip()]
-            post_py, post_fails = run_hard_python_gate_en(audited)
+            post_py, post_fails = run_hard_python_gate_en(audited, context_data=context_data)
             log.info("📊 [EN] Round %d/%d -> Py: %d/100 + Ed: %d/100 = %d/200", rnd, MAX_AUDIT_FIX_ROUNDS, post_py, ed_score, post_py + ed_score)
             if post_fails:
                 log.info("   ❌ [EN] Py Errors: %s", post_fails[:3])
@@ -2049,7 +2177,6 @@ def build_single_lang_intraday_html(lang_code, pack, middle_data_html, chart_url
             )
 
     high_li = "".join(f"<li style='margin-bottom:8px; color:#1e293b; line-height:1.7;'>{html.escape(str(k))}</li>" for k in (pack.get("highlights") or []) if k)
-    hook_li = "".join(f"<li style='margin-bottom:8px; color:#1e293b; line-height:1.7;'>{html.escape(str(h))}</li>" for h in (pack.get("hooks") or []) if h)
 
     sec_html = "".join(
         f"<h2 style='font-size:19px; font-weight:800; color:#0f172a; margin:24px 0 10px 0; border-left:4px solid #1d4ed8; padding-left:10px; line-height:1.4;'>{html.escape(str(s.get('heading', '')))}</h2>"
@@ -2085,7 +2212,7 @@ def build_single_lang_intraday_html(lang_code, pack, middle_data_html, chart_url
         r_url = rp_loc.get("url") or rp.get("url", "")
         r_ttl = rp_loc.get("title") or rp.get("title", "")
         if r_url.startswith("/"):
-            r_url = f"{BLOG_BASE_URL}{r_url}"
+            r_url = f"{SITE_BASE_URL}{r_url}"
         if r_url and r_ttl:
             rel_items.append(f"<li style='margin-bottom:7px;'><a href='{html.escape(r_url, quote=True)}' style='color:#1d4ed8; font-weight:600; text-decoration:none;'>{html.escape(r_ttl)}</a></li>")
     rel_li = "".join(rel_items)
@@ -2102,8 +2229,8 @@ def build_single_lang_intraday_html(lang_code, pack, middle_data_html, chart_url
             "image": [hero_placeholder],
             "datePublished": iso_date,
             "dateModified": iso_date,
-            "author": {"@type": "Person", "name": AUTHOR_NAME, "url": f"{BLOG_BASE_URL}/about.html", "jobTitle": "Founder & Financial Editor, Market Munafa"},
-            "publisher": {"@type": "Organization", "name": "Market Munafa", "url": BLOG_BASE_URL, "logo": {"@type": "ImageObject", "url": SITE_LOGO_URL}},
+            "author": {"@type": "Person", "name": AUTHOR_NAME, "url": f"{SITE_BASE_URL}/about", "jobTitle": "Founder & Financial Editor, Market Munafa"},
+            "publisher": {"@type": "Organization", "name": "Market Munafa", "url": SITE_BASE_URL, "logo": {"@type": "ImageObject", "url": SITE_LOGO_URL}},
         },
         {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": faq_schema_list},
     ], ensure_ascii=False)
@@ -2129,13 +2256,9 @@ def build_single_lang_intraday_html(lang_code, pack, middle_data_html, chart_url
       <p style="font-size: 16px; line-height: 1.85; color: #0f172a; background: #f8fafc; padding: 15px 18px; border-radius: 8px; border: 1px solid #e2e8f0; border-left: 4px solid #1d4ed8; margin-bottom: 18px;">
         <strong>{html.escape(ui['summary_lbl'])}:</strong> {html.escape(str(pack.get('lead', '')))}
       </p>
-      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-left: 4px solid #0f766e; border-radius: 8px; padding: 15px 18px; margin-bottom: 18px;">
+      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-left: 4px solid #0f766e; border-radius: 8px; padding: 15px 18px; margin-bottom: 20px;">
         <h2 style="margin: 0 0 10px 0; font-size: 18px; font-weight: 800; color: #0f172a;">{html.escape(ui['highlights_lbl'])}</h2>
         <ul style="margin: 0; padding-left: 20px; font-size: 15px;">{high_li}</ul>
-      </div>
-      <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 15px 18px; margin-bottom: 20px;">
-        <h2 style="margin: 0 0 10px 0; font-size: 16.5px; font-weight: 800; color: #0f172a; border-bottom: 1px solid #cbd5e1; padding-bottom: 6px;">{html.escape(ui['glance_lbl'])}</h2>
-        <ul style="margin: 0; padding-left: 20px; font-size: 14.5px;">{hook_li}</ul>
       </div>
       {chart_block}
       {middle_data_html}
@@ -2148,9 +2271,9 @@ def build_single_lang_intraday_html(lang_code, pack, middle_data_html, chart_url
         <strong>{html.escape(ui['also_read'])}</strong>
         <ul style="margin: 8px 0 0 0; padding-left: 20px; line-height: 1.75;">
           {rel_li}
-          <li style="margin-bottom:6px;"><a href="{BLOG_BASE_URL}/orders.html" style="color:#0f766e; font-weight:700; text-decoration:none;">{html.escape(ui['tracker_link'])}</a></li>
-          <li style="margin-bottom:6px;"><a href="{BLOG_BASE_URL}/tools.html#research" style="color:#0f766e; font-weight:700; text-decoration:none;">{html.escape(ui['research_link'])}</a></li>
-          <li><a href="{BLOG_BASE_URL}/tools.html" style="color:#1d4ed8; font-weight:600; text-decoration:none;">{html.escape(ui['calc_link'])}</a></li>
+          <li style="margin-bottom:6px;"><a href="{SITE_BASE_URL}/orders" style="color:#0f766e; font-weight:700; text-decoration:none;">{html.escape(ui['tracker_link'])}</a></li>
+          <li style="margin-bottom:6px;"><a href="{SITE_BASE_URL}/tools#research" style="color:#0f766e; font-weight:700; text-decoration:none;">{html.escape(ui['research_link'])}</a></li>
+          <li><a href="{SITE_BASE_URL}/tools" style="color:#1d4ed8; font-weight:600; text-decoration:none;">{html.escape(ui['calc_link'])}</a></li>
         </ul>
       </div>
       <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 22px 0;" />
