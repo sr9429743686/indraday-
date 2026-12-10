@@ -1,1 +1,347 @@
-{}
+{
+  "date": "2026-12-10",
+  "verified_en": {
+    "report_type": "Daily Live NSE/BSE Intraday Data, Pre-Open Buying & Order Watchlist",
+    "date": "10 Dec 2026",
+    "pivot_calculation_basis": "Previous Completed Trading Day High, Low, Close",
+    "indices": [
+      {
+        "name": "Nifty 50",
+        "level": "25,891.2",
+        "change": "-72.2 (-0.28%)",
+        "diff_num": -72.2,
+        "pct_num": -0.28,
+        "pivot": "25,948.5",
+        "support": "25,855.1",
+        "s2": "25,746.8",
+        "resistance": "26,056.7",
+        "r2": "26,150.1"
+      },
+      {
+        "name": "Bank Nifty",
+        "level": "64,102.4",
+        "change": "-193.5 (-0.30%)",
+        "diff_num": -193.5,
+        "pct_num": -0.3,
+        "pivot": "64,284.2",
+        "support": "63,997.6",
+        "s2": "63,699.2",
+        "resistance": "64,582.5",
+        "r2": "64,869.1"
+      }
+    ],
+    "nse_preopen_high_buying_900_to_915": [
+      {
+        "symbol": "SHALPAINTS",
+        "price": "₹133.05",
+        "pChange": "+2.02%",
+        "pct_num": 2.02,
+        "buy_qty": "45.98 Lakh",
+        "sell_qty": "2.22 Lakh",
+        "buy_qty_num": 4598482.0,
+        "buy_sell_ratio": "20.75x"
+      },
+      {
+        "symbol": "SHUKRAMED",
+        "price": "₹105.00",
+        "pChange": "+2.08%",
+        "pct_num": 2.08,
+        "buy_qty": "42.97 Lakh",
+        "sell_qty": "2.81 Lakh",
+        "buy_qty_num": 4296593.0,
+        "buy_sell_ratio": "15.31x"
+      },
+      {
+        "symbol": "TEMBO",
+        "price": "₹57.00",
+        "pChange": "+0.16%",
+        "pct_num": 0.16,
+        "buy_qty": "23.04 Lakh",
+        "sell_qty": "4.23 Lakh",
+        "buy_qty_num": 2304404.0,
+        "buy_sell_ratio": "5.45x"
+      },
+      {
+        "symbol": "TFCILTD",
+        "price": "₹176.70",
+        "pChange": "+0.02%",
+        "pct_num": 0.02,
+        "buy_qty": "22.23 Lakh",
+        "sell_qty": "1.39 Lakh",
+        "buy_qty_num": 2222518.0,
+        "buy_sell_ratio": "15.96x"
+      },
+      {
+        "symbol": "ADANIENT",
+        "price": "₹2,526.00",
+        "pChange": "+0.48%",
+        "pct_num": 0.48,
+        "buy_qty": "12.91 Lakh",
+        "sell_qty": "47,969",
+        "buy_qty_num": 1291377.0,
+        "buy_sell_ratio": "26.92x"
+      },
+      {
+        "symbol": "GOLDBEES",
+        "price": "₹105.67",
+        "pChange": "+0.09%",
+        "pct_num": 0.09,
+        "buy_qty": "11.94 Lakh",
+        "sell_qty": "6.16 Lakh",
+        "buy_qty_num": 1193953.0,
+        "buy_sell_ratio": "1.94x"
+      },
+      {
+        "symbol": "SILVERBEES",
+        "price": "₹149.00",
+        "pChange": "+0.51%",
+        "pct_num": 0.51,
+        "buy_qty": "11.16 Lakh",
+        "sell_qty": "8.02 Lakh",
+        "buy_qty_num": 1115715.0,
+        "buy_sell_ratio": "1.39x"
+      },
+      {
+        "symbol": "HSCL",
+        "price": "₹612.80",
+        "pChange": "+0.38%",
+        "pct_num": 0.38,
+        "buy_qty": "10.40 Lakh",
+        "sell_qty": "1.40 Lakh",
+        "buy_qty_num": 1040424.0,
+        "buy_sell_ratio": "7.42x"
+      }
+    ],
+    "after_previous_close_cutoff": "09 Dec, 4:00 PM IST",
+    "after_4pm_order_stocks_total_count": 4,
+    "after_4pm_order_stocks_to_watch": [
+      {
+        "title": "Aurionpro Bags Rs 150 Cr Nagpur Metro Order for Automatic Fare Collection",
+        "published_time": "09 Dec, 09:24 PM IST"
+      },
+      {
+        "title": "Coal India Bags Rs 8,000 Crore Solar and BESS Contract in Rajasthan",
+        "published_time": "09 Dec, 09:22 PM IST"
+      },
+      {
+        "title": "Om Power Bags Rs 73.18 Crore Transmission Line Contract From Hild Projects",
+        "published_time": "09 Dec, 07:29 PM IST"
+      },
+      {
+        "title": "NPST Wins ₹109.26 Crore Payment Switching Contract from Sahakar Sarathi",
+        "published_time": "09 Dec, 06:02 PM IST"
+      }
+    ],
+    "large_cap_movers": [
+      {
+        "name": "Bharti Airtel",
+        "cmp": "₹2,030.90",
+        "move": "-0.14%",
+        "s1": "₹2,021.57",
+        "pp": "₹2,045.33",
+        "r1": "₹2,057.57"
+      },
+      {
+        "name": "Reliance Industries",
+        "cmp": "₹1,324.90",
+        "move": "-0.00%",
+        "s1": "₹1,306.53",
+        "pp": "₹1,316.47",
+        "r1": "₹1,334.83"
+      },
+      {
+        "name": "TCS",
+        "cmp": "₹2,693.00",
+        "move": "0.00%",
+        "s1": "₹2,663.67",
+        "pp": "₹2,703.33",
+        "r1": "₹2,732.67"
+      },
+      {
+        "name": "HDFC Bank",
+        "cmp": "₹866.50",
+        "move": "0.00%",
+        "s1": "₹859.97",
+        "pp": "₹866.58",
+        "r1": "₹873.12"
+      },
+      {
+        "name": "ICICI Bank",
+        "cmp": "₹1,665.30",
+        "move": "-0.00%",
+        "s1": "₹1,653.13",
+        "pp": "₹1,667.07",
+        "r1": "₹1,679.23"
+      }
+    ],
+    "mid_cap_movers": [
+      {
+        "name": "RVNL",
+        "cmp": "₹188.34",
+        "move": "0.00%",
+        "s1": "₹186.22",
+        "pp": "₹188.81",
+        "r1": "₹190.94"
+      },
+      {
+        "name": "IRCTC",
+        "cmp": "₹442.70",
+        "move": "-0.00%",
+        "s1": "₹440.43",
+        "pp": "₹443.72",
+        "r1": "₹445.98"
+      },
+      {
+        "name": "Dixon Technologies",
+        "cmp": "₹12,895.00",
+        "move": "0.00%",
+        "s1": "₹12,548.33",
+        "pp": "₹13,147.67",
+        "r1": "₹13,494.33"
+      },
+      {
+        "name": "Polycab India",
+        "cmp": "₹7,539.50",
+        "move": "0.00%",
+        "s1": "₹7,460.83",
+        "pp": "₹7,550.67",
+        "r1": "₹7,629.33"
+      },
+      {
+        "name": "Suzlon Energy",
+        "cmp": "₹34.52",
+        "move": "-0.00%",
+        "s1": "₹34.35",
+        "pp": "₹34.67",
+        "r1": "₹34.85"
+      }
+    ],
+    "small_cap_movers": [
+      {
+        "name": "HUDCO",
+        "cmp": "₹152.78",
+        "move": "2.13%",
+        "s1": "₹148.24",
+        "pp": "₹150.33",
+        "r1": "₹151.69"
+      },
+      {
+        "name": "NBCC India",
+        "cmp": "₹73.85",
+        "move": "-1.01%",
+        "s1": "₹73.93",
+        "pp": "₹74.65",
+        "r1": "₹75.31"
+      },
+      {
+        "name": "Angel One",
+        "cmp": "₹389.00",
+        "move": "0.17%",
+        "s1": "₹382.93",
+        "pp": "₹386.97",
+        "r1": "₹392.38"
+      },
+      {
+        "name": "CDSL",
+        "cmp": "₹1,433.00",
+        "move": "0.00%",
+        "s1": "₹1,404.87",
+        "pp": "₹1,434.93",
+        "r1": "₹1,463.07"
+      },
+      {
+        "name": "BSE Ltd",
+        "cmp": "₹4,114.50",
+        "move": "0.00%",
+        "s1": "₹4,034.87",
+        "pp": "₹4,104.93",
+        "r1": "₹4,184.57"
+      }
+    ],
+    "bse_results_today_count": 0,
+    "official_bse_filings": [],
+    "seo_title": "Nifty 50 at 25,891.2 and Bank Nifty at 64,102.4: Intraday Pivot Desk Briefing",
+    "meta_description": "Check Nifty 50 and Bank Nifty pivot zones along with NSE pre-open high buying demand counters and key stock movers for 10 Dec 2026.",
+    "thumb_headline": "Nifty & Bank Nifty Pivot Desk",
+    "thumb_badge": "INTRADAY PIVOTS",
+    "en_pack": {
+      "lead": "Nifty 50 sits at 25,891.2 with a central pivot of 25,948.5 while Bank Nifty trades at 64,102.4 near its pivot of 64,284.2 for 10 Dec 2026. Trading desks track range-bound movement today alongside pre-open buying in Shalpaints, Shukla Meditech, and Adani Enterprises. Off-market contract announcements from Coal India and Aurionpro add stock-specific action across large, mid, and small cap segments.",
+      "highlights": [
+        "Nifty 50 trades at 25,891.2 with immediate support positioned at 25,855.1.",
+        "Bank Nifty stands at 64,102.4, hovering just below its central pivot of 64,284.2.",
+        "Shalpaints recorded 45.98 lakh buy shares in the pre-open session.",
+        "Coal India secured an 8,000 crore solar contract in Rajasthan."
+      ],
+      "sections": [
+        {
+          "heading": "Where Nifty 50 and Bank Nifty Stand Today",
+          "body": "Nifty 50 trades at 25,891.2, down 72.2 points or 0.28 percent from the previous close. The benchmark index hovers close to its central Pivot point of 25,948.5, setting up a range-bound start for the morning session. Support sits at 25,855.1 with deeper backing at 25,746.8, while resistance stands at 26,056.7 and 26,150.1.\n\nBank Nifty stands at 64,102.4, down 193.5 points or 0.30 percent on the screen. The banking index trades near its central Pivot level of 64,284.2. Immediate support is pegged at 63,997.6 followed by 63,699.2, while resistance levels rest at 64,582.5 and 64,869.1 respectively."
+        },
+        {
+          "heading": "Pre-Open Buying Pockets and Overnight Order Wins",
+          "body": "Retail traders checking pre-open momentum found heavy buyer concentration between 9:00 AM and 9:15 AM on the NSE. Shalpaints saw 45.98 lakh buy shares against 2.22 lakh sell shares at ₹133.05. Shukla Meditech recorded 42.97 lakh buy shares at ₹105.00, and Adani Enterprises drew 12.91 lakh buy shares at ₹2,526.00 with a buy-sell ratio of 26.92x. Other strong pre-open counters included Tembo at ₹57.00, TFCILTD at ₹176.70, Goldbees at ₹105.67, Silverbees at ₹149.00, and HSCL at ₹612.80.\n\nOff-market filings released after 4:00 PM on 09 Dec 2026 revealed major order wins to watch today. Coal India bagged an 8,000 crore solar and BESS contract in Rajasthan. Aurionpro secured a ₹150 crore Nagpur Metro order for automatic fare collection. NPST won a ₹109.26 crore payment switching contract from Sahakar Sarathi, and Om Power bagged a ₹73.18 crore transmission line contract from Hild Projects."
+        },
+        {
+          "heading": "Active Large, Mid and Small Cap Movers to Track",
+          "body": "Large cap counters move inside tight boundaries near their standard pivot zones. Bharti Airtel trades at ₹2,030.90 near a pivot of ₹2,045.33, while Reliance Industries is at ₹1,324.90 against its pivot of ₹1,316.47. TCS stands flat at ₹2,693.00 near its pivot of ₹2,703.33. HDFC Bank trades at ₹866.50 right at its pivot of ₹866.58, and ICICI Bank holds ₹1,665.30 near its pivot of ₹1,667.07.\n\nMid and small cap segments show selective action across railway and infrastructure counters. RVNL trades flat at ₹188.34 near a pivot of ₹188.81. IRCTC stands at ₹442.70 against a pivot of ₹443.72, while Dixon Technologies trades at ₹12,895.00 near its pivot of ₹13,147.67. Polycab India is at ₹7,539.50 with a pivot of ₹7,550.67, and Suzlon Energy holds ₹34.52 near a pivot of ₹34.67. In small caps, HUDCO gained 2.13 percent to ₹152.78 above its pivot of ₹150.33, NBCC India moved to ₹73.85, Angel One traded at ₹389.00, CDSL stood at ₹1,433.00, and BSE Ltd hovered at ₹4,114.50."
+        }
+      ],
+      "faqs": [
+        {
+          "q": "What are the key Nifty 50 and Bank Nifty pivot levels for 10 Dec 2026?",
+          "a": "Nifty 50 trades at 25,891.2 with a central pivot of 25,948.5, support at 25,855.1, and resistance at 26,056.7. Bank Nifty stands at 64,102.4 against a central pivot of 64,284.2, support at 63,997.6, and resistance at 64,582.5."
+        },
+        {
+          "q": "Which stocks saw strong buying demand in today's NSE pre-open session?",
+          "a": "Key pre-open high-buying counters included Shalpaints with 45.98 lakh buy shares, Shukla Meditech with 42.97 lakh buy shares, and Adani Enterprises with 12.91 lakh buy shares. Tembo, TFCILTD, Goldbees, Silverbees, and HSCL also recorded strong opening demand."
+        },
+        {
+          "q": "Which order-win stocks announced during (09 Dec, 4:00 PM IST) are in focus today?",
+          "a": "Stocks featuring off-market order wins announced after 4:00 PM on 09 Dec include Coal India with an 8,000 crore solar contract, Aurionpro with a ₹150 crore metro fare collection order, NPST with a ₹109.26 crore payment contract, and Om Power with a ₹73.18 crore transmission order."
+        }
+      ]
+    }
+  },
+  "lang_packs": {
+    "en": {
+      "seo_title": "Nifty 50 at 25,891.2 and Bank Nifty at 64,102.4: Intraday Pivot Desk Briefing",
+      "meta_description": "Check Nifty 50 and Bank Nifty pivot zones along with NSE pre-open high buying demand counters and key stock movers for 10 Dec 2026.",
+      "lead": "Nifty 50 sits at 25,891.2 with a central pivot of 25,948.5 while Bank Nifty trades at 64,102.4 near its pivot of 64,284.2 for 10 Dec 2026. Trading desks track range-bound movement today alongside pre-open buying in Shalpaints, Shukla Meditech, and Adani Enterprises. Off-market contract announcements from Coal India and Aurionpro add stock-specific action across large, mid, and small cap segments.",
+      "highlights": [
+        "Nifty 50 trades at 25,891.2 with immediate support positioned at 25,855.1.",
+        "Bank Nifty stands at 64,102.4, hovering just below its central pivot of 64,284.2.",
+        "Shalpaints recorded 45.98 lakh buy shares in the pre-open session.",
+        "Coal India secured an 8,000 crore solar contract in Rajasthan."
+      ],
+      "sections": [
+        {
+          "heading": "Where Nifty 50 and Bank Nifty Stand Today",
+          "body": "Nifty 50 trades at 25,891.2, down 72.2 points or 0.28 percent from the previous close. The benchmark index hovers close to its central Pivot point of 25,948.5, setting up a range-bound start for the morning session. Support sits at 25,855.1 with deeper backing at 25,746.8, while resistance stands at 26,056.7 and 26,150.1.\n\nBank Nifty stands at 64,102.4, down 193.5 points or 0.30 percent on the screen. The banking index trades near its central Pivot level of 64,284.2. Immediate support is pegged at 63,997.6 followed by 63,699.2, while resistance levels rest at 64,582.5 and 64,869.1 respectively."
+        },
+        {
+          "heading": "Pre-Open Buying Pockets and Overnight Order Wins",
+          "body": "Retail traders checking pre-open momentum found heavy buyer concentration between 9:00 AM and 9:15 AM on the NSE. Shalpaints saw 45.98 lakh buy shares against 2.22 lakh sell shares at ₹133.05. Shukla Meditech recorded 42.97 lakh buy shares at ₹105.00, and Adani Enterprises drew 12.91 lakh buy shares at ₹2,526.00 with a buy-sell ratio of 26.92x. Other strong pre-open counters included Tembo at ₹57.00, TFCILTD at ₹176.70, Goldbees at ₹105.67, Silverbees at ₹149.00, and HSCL at ₹612.80.\n\nOff-market filings released after 4:00 PM on 09 Dec 2026 revealed major order wins to watch today. Coal India bagged an 8,000 crore solar and BESS contract in Rajasthan. Aurionpro secured a ₹150 crore Nagpur Metro order for automatic fare collection. NPST won a ₹109.26 crore payment switching contract from Sahakar Sarathi, and Om Power bagged a ₹73.18 crore transmission line contract from Hild Projects."
+        },
+        {
+          "heading": "Active Large, Mid and Small Cap Movers to Track",
+          "body": "Large cap counters move inside tight boundaries near their standard pivot zones. Bharti Airtel trades at ₹2,030.90 near a pivot of ₹2,045.33, while Reliance Industries is at ₹1,324.90 against its pivot of ₹1,316.47. TCS stands flat at ₹2,693.00 near its pivot of ₹2,703.33. HDFC Bank trades at ₹866.50 right at its pivot of ₹866.58, and ICICI Bank holds ₹1,665.30 near its pivot of ₹1,667.07.\n\nMid and small cap segments show selective action across railway and infrastructure counters. RVNL trades flat at ₹188.34 near a pivot of ₹188.81. IRCTC stands at ₹442.70 against a pivot of ₹443.72, while Dixon Technologies trades at ₹12,895.00 near its pivot of ₹13,147.67. Polycab India is at ₹7,539.50 with a pivot of ₹7,550.67, and Suzlon Energy holds ₹34.52 near a pivot of ₹34.67. In small caps, HUDCO gained 2.13 percent to ₹152.78 above its pivot of ₹150.33, NBCC India moved to ₹73.85, Angel One traded at ₹389.00, CDSL stood at ₹1,433.00, and BSE Ltd hovered at ₹4,114.50."
+        }
+      ],
+      "faqs": [
+        {
+          "q": "What are the key Nifty 50 and Bank Nifty pivot levels for 10 Dec 2026?",
+          "a": "Nifty 50 trades at 25,891.2 with a central pivot of 25,948.5, support at 25,855.1, and resistance at 26,056.7. Bank Nifty stands at 64,102.4 against a central pivot of 64,284.2, support at 63,997.6, and resistance at 64,582.5."
+        },
+        {
+          "q": "Which stocks saw strong buying demand in today's NSE pre-open session?",
+          "a": "Key pre-open high-buying counters included Shalpaints with 45.98 lakh buy shares, Shukla Meditech with 42.97 lakh buy shares, and Adani Enterprises with 12.91 lakh buy shares. Tembo, TFCILTD, Goldbees, Silverbees, and HSCL also recorded strong opening demand."
+        },
+        {
+          "q": "Which order-win stocks announced during (09 Dec, 4:00 PM IST) are in focus today?",
+          "a": "Stocks featuring off-market order wins announced after 4:00 PM on 09 Dec include Coal India with an 8,000 crore solar contract, Aurionpro with a ₹150 crore metro fare collection order, NPST with a ₹109.26 crore payment contract, and Om Power with a ₹73.18 crore transmission order."
+        }
+      ]
+    }
+  },
+  "gujarati_telegram_note": ""
+}
