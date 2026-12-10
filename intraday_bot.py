@@ -211,7 +211,7 @@ LANG_UI = {
         "name": "Tamil", "btn": "தமிழ்", "in_lang": "ta-IN",
         "font_css": "'Noto Sans Tamil', 'Inter', 'Segoe UI', Roboto, Arial, sans-serif",
         "snapshot_lbl": "சந்தை தரவு நேரம்", "source_lbl": "ஆதாரம்: NSE & BSE அதிகாரப்பூர்வ தரவு",
-        "summary_lbl": "முக்கிய சுருக்கம்", "highlights_lbl": "இன்றைய இன்ட்ராடே முக்கிய அம்சங்கள்",
+        "summary_lbl": "சுருக்கமாக", "highlights_lbl": "இன்று கவனிக்க வேண்டிய முக்கிய நிலைகள்",
         "glance_lbl": "இன்றைய சந்தை ஒரு பார்வையில்", "faq_lbl": "அடிக்கடி கேட்கப்படும் கேள்விகள் (FAQs)",
         "chart_lbl": "செயலில் உள்ள NSE பங்குகள்: Large, Mid & Small Cap விளக்கப்படம்",
         "idx_title": "Nifty 50 & Bank Nifty முக்கிய பிவோட் நிலைகள்",
@@ -243,7 +243,7 @@ LANG_UI = {
         "name": "Telugu", "btn": "తెలుగు", "in_lang": "te-IN",
         "font_css": "'Noto Sans Telugu', 'Inter', 'Segoe UI', Roboto, Arial, sans-serif",
         "snapshot_lbl": "మార్కెట్ డేటా సమయం", "source_lbl": "మూలం: NSE & BSE అధికారిక డేటా",
-        "summary_lbl": "ముఖ్య సారాంశం", "highlights_lbl": "నేటి ఇంట్రాడే సెటప్ ముఖ్యాంశాలు",
+        "summary_lbl": "సంక్షిప్తంగా", "highlights_lbl": "నేడు గమనించాల్సిన ముఖ్య స్థాయిలు",
         "glance_lbl": "ఒక్క చూపులో నేటి మార్కెట్", "faq_lbl": "తరచుగా అడిగే ప్రశ్నలు (FAQs)",
         "chart_lbl": "యాక్టివ్ NSE షేర్లు: Large, Mid & Small Cap చార్ట్",
         "idx_title": "Nifty 50 & Bank Nifty స్టాండర్డ్ పివోట్ స్థాయిలు",
@@ -272,6 +272,28 @@ LANG_UI = {
         "q_prefix": "ప్ర:",
     },
 }
+
+PENDING_LANG_MESSAGES = {
+    "en": "⏳ Please wait — the English article is currently being written and verified. Please check back in a few minutes.",
+    "gu": "⏳ ઉભા રહો — ગુજરાતી આર્ટિકલ હાલ લખાઈ રહ્યો છે. થોડી જ મિનિટોમાં અહીં ઉપલબ્ધ થઈ જશે.",
+    "hi": "⏳ कृपया थोड़ा रुकें — हिन्दी आर्टिकल अभी लिखा जा रहा है। कुछ ही मिनटों में यहाँ उपलब्ध हो जाएगा।",
+    "ta": "⏳ சற்று காத்திருக்கவும் — தமிழ் கட்டுரை தற்போது எழுதப்பட்டு வருகிறது. சில நிமிடங்களில் இங்கே கிடைக்கும்.",
+    "te": "⏳ దయచేసి కొంచెం ఆగండి — తెలుగు ఆర్టికల్ ప్రస్తుతం రాయబడుతోంది. కొద్ది నిమిషాల్లో ఇక్కడ అందుబాటులో ఉంటుంది.",
+}
+
+BANNED_TEMPLATE_HEADINGS = [
+    "intraday technical overview",
+    "market summary",
+    "executive summary",
+    "key takeaways",
+    "conclusion",
+    "looking ahead",
+    "market overview",
+    "નાણાકીય સારાંશ",
+    "બજારનો સારાંશ",
+    "निष्कर्ष",
+    "बाजार का सारांश",
+]
 
 APPROVED_LABELS = [
     "STOCKS RESULT", "MARKET NEWS", "IPO", "INTRADAY",
@@ -319,6 +341,12 @@ BANNED_AI_AND_POLICY_PHRASES = [
     "robust technical setup", "navigate the session",
     "વધુમાં જણાવીએ તો", "ખાસ નોંધનીય છે કે", "એકંદરે જોઈએ તો", "સરવાળે કહીએ તો",
     "इसके अलावा,", "अधिक महत्वपूर्ण बात यह है", "संक्षेप में कहें तो", "कुल मिलाकर देखें तो",
+    # Extra robotic market clichés
+    "crucial level to watch", "pivotal session", "cautious optimism", "heightened volatility",
+    "awaits fresh triggers", "market participants", "remains crucial", "it is important to note",
+    "in this context", "on the other hand", "as we head into", "traders should closely monitor",
+    "એક મહત્વપૂર્ણ સ્તર", "બજારના સહભાગીઓ", "મહત્વની ભૂમિકા ભજવશે",
+    "बाजार के प्रतिभागियों", "महत्वपूर्ण भूमिका निभाएगा", "यह देखना दिलचस्प होगा",
 ]
 
 DANGLING_META_ENDINGS = {
@@ -507,37 +535,46 @@ def get_ist_now():
     return datetime.now(IST_TZ)
 
 
-def load_draft_cache(today_key_date):
-    fresh = {"date": today_key_date, "verified_en": None, "lang_packs": {}, "gujarati_telegram_note": ""}
+def load_published_state(today_key_date):
+    """
+    માત્ર આજના ખરેખર પબ્લિશ થઈ ગયેલા ભાષાના સ્ટેટસ જ લોડ કરે છે.
+    જૂના અન-પબ્લિશ્ડ ડ્રાફ્ટ ક્યારેય રીયુઝ થતા નથી — જે ભાષા બાકી હોય તે હંમેશા નવા લાઈવ NSE ડેટાથી જ બને છે.
+    """
+    fresh = {
+        "date": today_key_date,
+        "slug": "",
+        "thumb_url": "",
+        "published_langs": [],
+        "published_pages": {},
+        "gujarati_telegram_note": "",
+        "telegram_sent": False,
+    }
     if not os.path.exists(DRAFT_CACHE_FILE):
         return fresh
     try:
         with open(DRAFT_CACHE_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
-        if isinstance(data, dict) and data.get("date") == today_key_date:
-            data.setdefault("verified_en", None)
-            data.setdefault("lang_packs", {})
-            data.setdefault("gujarati_telegram_note", "")
-            return data
+        if isinstance(data, dict) and data.get("date") == today_key_date and isinstance(data.get("published_langs"), list):
+            return {
+                "date": today_key_date,
+                "slug": str(data.get("slug") or ""),
+                "thumb_url": str(data.get("thumb_url") or ""),
+                "published_langs": [lc for lc in ALL_SUPPORTED_LANGS if lc in data.get("published_langs", [])],
+                "published_pages": dict(data.get("published_pages") or {}),
+                "gujarati_telegram_note": str(data.get("gujarati_telegram_note") or ""),
+                "telegram_sent": bool(data.get("telegram_sent", False)),
+            }
     except Exception as exc:
-        log.warning("Draft cache read warning: %s", exc)
+        log.warning("Published state read warning: %s", exc)
     return fresh
 
 
-def save_draft_cache(cache_obj):
+def save_published_state(state_obj):
     try:
         with open(DRAFT_CACHE_FILE, "w", encoding="utf-8") as f:
-            json.dump(cache_obj, f, ensure_ascii=False, indent=2)
+            json.dump(state_obj, f, ensure_ascii=False, indent=2)
     except Exception as exc:
-        log.warning("Draft cache save warning: %s", exc)
-
-
-def clear_draft_cache():
-    try:
-        with open(DRAFT_CACHE_FILE, "w", encoding="utf-8") as f:
-            json.dump({}, f)
-    except Exception:
-        pass
+        log.warning("Published state save warning: %s", exc)
 
 
 def clean_md(text):
@@ -655,12 +692,41 @@ def init_db():
                 posted_at TEXT
             )
         """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS intraday_posted_langs (
+                date_key TEXT NOT NULL,
+                lang_code TEXT NOT NULL,
+                slug TEXT,
+                title TEXT,
+                live_url TEXT,
+                posted_at TEXT,
+                PRIMARY KEY (date_key, lang_code)
+            )
+        """)
         conn.commit()
 
 
 def is_key_in_db(post_key):
     with sqlite3.connect(DB_PATH) as conn:
         return conn.execute("SELECT 1 FROM intraday_posted WHERE post_key = ?", (post_key,)).fetchone() is not None
+
+
+def get_published_langs_in_db(today_key_date):
+    with sqlite3.connect(DB_PATH) as conn:
+        rows = conn.execute(
+            "SELECT lang_code, slug, title, live_url FROM intraday_posted_langs WHERE date_key = ?",
+            (today_key_date,),
+        ).fetchall()
+    return {r[0]: {"slug": r[1] or "", "title": r[2] or "", "url": r[3] or ""} for r in rows}
+
+
+def save_published_lang_in_db(today_key_date, lang_code, slug, title, live_url):
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO intraday_posted_langs(date_key, lang_code, slug, title, live_url, posted_at) VALUES(?, ?, ?, ?, ?, ?)",
+            (today_key_date, lang_code, slug, title, live_url, get_ist_now().isoformat()),
+        )
+        conn.commit()
 
 
 def get_total_posted_count():
@@ -1497,9 +1563,11 @@ def check_cross_script_contamination(text, lang_code):
     lang_name = LANG_UI[lang_code]["name"]
     errs = []
     if ARABIC_URDU_RE.search(plain):
-        errs.append(f"{lang_name} text contains Arabic/Urdu characters ({''.join(ARABIC_URDU_RE.findall(plain)[:5])}).")
+        bad_ar = re.findall(r"\S*[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]+\S*", plain)[:5]
+        errs.append(f"{lang_name} text contains Arabic/Urdu characters in: {bad_ar}. Replace strictly with pure {lang_name} script.")
     if UNSUPPORTED_SCRIPT_RE.search(plain):
-        errs.append(f"{lang_name} text contains unsupported foreign script characters.")
+        bad_unsup = re.findall(r"\S*[\u0980-\u0A7F\u0B00-\u0B7F\u0C80-\u0D7F\u0400-\u04FF\u4E00-\u9FFF]+\S*", plain)[:5]
+        errs.append(f"{lang_name} text contains unsupported foreign script characters in: {bad_unsup}. Replace strictly with pure {lang_name} script.")
     if lang_code == "en":
         for other_c, rng in SCRIPT_RANGES.items():
             hits = re.findall(f"[{rng}]+", plain)
@@ -1576,20 +1644,92 @@ def fetch_live_intraday_trending_queries() -> list[str]:
     return safe_queries[:6]
 
 
-def verify_intraday_numbers_en(en_bundle, context_data=None):
-    """અંગ્રેજી ઇન્ટ્રાડે રિપોર્ટમાં Nifty 50 / Bank Nifty ના મુખ્ય આંકડા વેરિફાઇડ ડેટા સાથે મેચ થાય છે કે નહીં તે ચેક કરે છે."""
+def _extract_verified_context_number_pool(context_data):
+    """વેરિફાઇડ લાઈવ NSE/BSE ડેટામાંથી બધા સાચા આંકડાઓ (ઇન્ડેક્સ + શેર ભાવ + ઓર્ડર રકમ) નો સેટ બનાવે છે."""
+    raw_json = json.dumps(context_data or {}, ensure_ascii=False).replace(",", "")
+    all_nums = set()
+    index_5digit_nums = set()
+    for m in re.findall(r"\d+(?:\.\d+)?", raw_json):
+        all_nums.add(m)
+        all_nums.add(m.split(".")[0])
+        try:
+            fv = float(m)
+            all_nums.add(str(int(round(fv))))
+            all_nums.add(f"{fv:.1f}".rstrip("0").rstrip("."))
+            all_nums.add(f"{fv:.2f}".rstrip("0").rstrip("."))
+        except Exception:
+            pass
+
+    for idx in (context_data or {}).get("indices") or []:
+        for k in ("level", "pivot", "support", "s2", "resistance", "r2"):
+            s = str(idx.get(k) or "").replace(",", "")
+            for m in re.findall(r"\d+(?:\.\d+)?", s):
+                try:
+                    fv = float(m)
+                    if fv >= 10000:
+                        index_5digit_nums.add(int(fv))
+                        index_5digit_nums.add(int(round(fv)))
+                except Exception:
+                    pass
+    return all_nums, index_5digit_nums
+
+
+def verify_intraday_numbers(pack, lang_code, context_data=None, seo_title="", meta_desc=""):
+    """
+    0% આંકડાકીય ભૂલ માટે કડક વેરિફાયર (અંગ્રેજી + 4 ભારતીય ભાષા બંને માટે):
+    1) Nifty 50 / Bank Nifty ના વેરિફાઇડ સ્પોટ અથવા પિવોટ લેવલ આર્ટિકલમાં ચોક્કસ હોવા જોઈએ.
+    2) આર્ટિકલમાં કોઈ પણ 5-અંકનું ઇન્ડેક્સ લેવલ (15,000–99,999) આવે તો તે વેરિફાઇડ ડેટા (Spot/S1/S2/PP/R1/R2) સાથે ±2 પોઇન્ટ અંદર મેચ થવું જ જોઈએ.
+    3) આર્ટિકલમાં લખાયેલ દરેક ₹ / Rs. આંકડો વેરિફાઇડ NSE/BSE ડેટામાં હાજર હોવો જ જોઈએ (કોઈ કાલ્પનિક ભાવ કે રકમ નહીં).
+    """
     errs = []
     if not context_data:
         return errs
-    pack = en_bundle.get("en_pack") or {}
-    flat_nc = flatten_pack({**pack, "seo_title": en_bundle.get("seo_title", ""), "meta_description": en_bundle.get("meta_description", "")}).replace(",", "")
+    lname = LANG_UI[lang_code]["name"]
+    flat = flatten_pack({**(pack or {}), "seo_title": seo_title or (pack or {}).get("seo_title", ""), "meta_description": meta_desc or (pack or {}).get("meta_description", "")})
+    flat_nc = flat.replace(",", "")
+    all_nums, idx_5d = _extract_verified_context_number_pool(context_data)
+
+    # 1. Nifty 50 & Bank Nifty presence check
     for idx in (context_data.get("indices") or []):
         name = str(idx.get("name") or "")
         spot = str(idx.get("level") or "").replace(",", "").split(".")[0]
         pp = str(idx.get("pivot") or "").replace(",", "").split(".")[0]
         if spot and spot.isdigit() and len(spot) >= 4:
             if spot not in flat_nc and (not pp or pp not in flat_nc):
-                errs.append(f"NUMERIC PARITY: Verified {name} level ({idx.get('level')} / Pivot {idx.get('pivot')}) is missing or mismatched in the English report.")
+                errs.append(f"NUMERIC PARITY: Verified {name} level ({idx.get('level')} / Pivot {idx.get('pivot')}) is missing or mismatched in {lname} report.")
+
+    # 2. Reject any hallucinated 5-digit index level (15,000 - 99,999) not matching verified indices or order/volume numbers
+    if idx_5d:
+        for m in re.finditer(r"(?<![₹\d])(\d{2},\d{3}(?:\.\d+)?|\b[1-9]\d{4}(?:\.\d+)?)\b", flat):
+            raw_tok = m.group(1)
+            clean_tok = raw_tok.replace(",", "")
+            if clean_tok in all_nums or clean_tok.split(".")[0] in all_nums:
+                continue
+            try:
+                val = float(clean_tok)
+                if 15000 <= val <= 99999:
+                    if not any(abs(val - v) <= 2.0 for v in idx_5d):
+                        errs.append(f"NUMERIC ERROR ({lname}): Unverified 5-digit index level '{raw_tok}' does not match live NSE/BSE index data.")
+                        break
+            except Exception:
+                pass
+
+    # 3. Reject any hallucinated ₹ / Rs. rupee figure not present in verified NSE/BSE context
+    for m in re.finditer(r"(?:₹|Rs\.?)\s*([0-9][0-9,]*(?:\.[0-9]+)?)", flat, flags=re.I):
+        raw_r = m.group(1)
+        clean_r = raw_r.replace(",", "")
+        int_r = clean_r.split(".")[0]
+        if clean_r in all_nums or int_r in all_nums:
+            continue
+        try:
+            rv = float(clean_r)
+            if str(int(round(rv))) in all_nums or f"{rv:.1f}".rstrip("0").rstrip(".") in all_nums:
+                continue
+        except Exception:
+            pass
+        errs.append(f"NUMERIC ERROR ({lname}): Rupee figure '₹{raw_r}' is NOT present in the verified live NSE/BSE data. Use ONLY exact verified figures.")
+        break
+
     return errs
 
 
@@ -1629,12 +1769,20 @@ def run_hard_python_gate_en(en_bundle, context_data=None):
     if banned:
         failures.append(f"AI clichés or policy-violating phrases found in English: {banned}.")
 
-    failures.extend(verify_intraday_numbers_en(en_bundle, context_data=context_data))
+    for idx_s, sec in enumerate(pack.get("sections") or [], 1):
+        h_low = str(sec.get("heading") or "").strip().lower()
+        if any(bh in h_low for bh in BANNED_TEMPLATE_HEADINGS):
+            failures.append(f"Section #{idx_s} uses a generic/robotic heading ('{sec.get('heading')}'). Write a natural human heading.")
+        paras = [p.strip() for p in re.split(r"\n\s*\n", str(sec.get("body") or "").strip()) if p.strip()]
+        if any(len(p.split()) > 95 for p in paras):
+            failures.append(f"Section #{idx_s} has an overly long paragraph (>95 words). Split into crisp 2-3 sentence paragraphs.")
+
+    failures.extend(verify_intraday_numbers(pack, "en", context_data=context_data, seo_title=seo_t, meta_desc=meta_d))
 
     return (100 if not failures else max(0, 100 - len(failures) * 15)), failures
 
 
-def run_hard_python_gate_native(lang_pack, lang_code):
+def run_hard_python_gate_native(lang_pack, lang_code, context_data=None):
     failures = []
     rng = SCRIPT_RANGES[lang_code]
     lname = LANG_UI[lang_code]["name"]
@@ -1689,6 +1837,13 @@ def run_hard_python_gate_native(lang_pack, lang_code):
     banned = [p for p in BANNED_AI_AND_POLICY_PHRASES if p in flat.lower()]
     if banned:
         failures.append(f"Banned AI/policy phrases found in {lname}: {banned}.")
+
+    for idx_s, sec in enumerate(secs, 1):
+        h_low = str(sec.get("heading") or "").strip().lower()
+        if any(bh in h_low for bh in BANNED_TEMPLATE_HEADINGS):
+            failures.append(f"{lname} section #{idx_s} uses a generic/robotic heading ('{sec.get('heading')}'). Write a natural human heading.")
+
+    failures.extend(verify_intraday_numbers(lang_pack, lang_code, context_data=context_data, seo_title=seo_t, meta_desc=meta_d))
 
     return (100 if not failures else max(0, 100 - len(failures) * 15)), failures
 
@@ -1808,41 +1963,49 @@ def _get_native_intraday_rules(lang_code):
     )
 
 
-def write_native_intraday_pack(en_bundle, lang_code):
+def write_native_intraday_pack(context_data, lang_code, today_str, cutoff_label, dynamic_angle, trending_queries=None):
+    """તાજા લાઈવ NSE/BSE ડેટા પરથી સીધો નેટિવ માનવીય ઇન્ટ્રાડે રિપોર્ટ લખે છે (કોઈ જૂના ડ્રાફ્ટ પર આધાર રાખતો નથી)."""
     lname = LANG_UI[lang_code]["name"]
     style, rules = _get_native_intraday_rules(lang_code)
+    trends_line = ", ".join(trending_queries or []) or "Nifty 50 levels today, Bank Nifty pivot levels, NSE pre-open stocks, stocks to watch today"
     extra_tg = ',\n  "gujarati_telegram_note": "2 crisp neutral Gujarati sentences summarizing Nifty 50, Bank Nifty, Pre-Open buying & order stocks"' if lang_code == "gu" else ""
 
     prompt = f"""
 You are a veteran native {lname} stock-market journalist writing in the authentic human style of {style}.
-Rewrite the verified English Intraday report below into 100% fluent, human-written {lname}.
+Write ONE original, 100% fluent, human-written {lname} Intraday Technical & Multi-Segment Pivot briefing for {today_str} directly from the FRESH LIVE NSE/BSE DATA below.
+
+ASSIGNED MORNING DESK ANGLE:
+{dynamic_angle}
+
+LIVE TRADER SEARCH QUERIES TO ANSWER NATURALLY (NO KEYWORD STUFFING, NO BUY/SELL TIPS):
+{trends_line}
 
 ZERO-ERROR RULES:
-1. WRITE EVERY SINGLE FIELD (`seo_title`, `meta_description`, `lead`, `highlights`, EVERY section `heading` & `body`, and EVERY FAQ `q` & `a`) IN PURE {lname.upper()} SCRIPT.
-2. SOUND 100% HUMAN: Express every insight naturally like a native {lname} market writer talking straight to retail traders. Mix short and medium sentences; keep paragraphs crisp (use \\n\\n between paragraphs in section `body`).
+1. WRITE EVERY SINGLE FIELD (`seo_title`, `meta_description`, `lead`, `highlights`, EVERY section `heading` & `body`, and EVERY FAQ `q` & `a`) IN PURE {lname.upper()} SCRIPT. ZERO stray characters from any other Indic or foreign script (no Kannada/Malayalam/Bengali/CJK/Arabic/other-language characters).
+2. SOUND 100% HUMAN: Write directly in natural {lname} like a real market desk writer talking straight to retail traders. Mix short and medium sentences; keep paragraphs crisp (2-3 sentences, use \\n\\n between paragraphs in section `body`).
 {rules}
-3. Keep ALL numbers in English digits (`0-9`) matching the Verified English Master 100%, and keep stock/index names & technical symbols (`Nifty 50`, `Bank Nifty`, `NSE`, `BSE`, `Pivot`, `PP`, `S1`, `R1`, `CMP`, `IEP`) in English. Never invent fake attributions ("બજારના નિરીક્ષકો", "बाजार पर्यवेक्षकों").
+3. 0% NUMERIC ERROR: Match EVERY Nifty 50, Bank Nifty, S1, PP, R1, Pre-Open, order-win ({cutoff_label}), and mover number 100% with the FRESH LIVE NSE/BSE DATA below. Keep ALL numbers in English digits (`0-9`) and stock/index symbols (`Nifty 50`, `Bank Nifty`, `NSE`, `BSE`, `Pivot`, `PP`, `S1`, `R1`, `CMP`, `IEP`) in English. Never invent fake attributions ("બજારના નિરીક્ષકો", "बाजार पर्यवेक्षकों").
 4. Zero buy/sell tips, zero price targets, zero markdown (`**` or `##`). Escape any quotes inside JSON strings properly.
 
-VERIFIED ENGLISH MASTER REPORT:
-{json.dumps({"seo_title": en_bundle["seo_title"], "meta_description": en_bundle["meta_description"], "en_pack": en_bundle["en_pack"]}, ensure_ascii=False)}
+FRESH LIVE NSE/BSE DATA ({today_str}):
+{json.dumps(context_data, ensure_ascii=False)}
 
 Return ONLY valid JSON:
 {{
   "pack": {{
-    "seo_title": "Crisp high-CTR {lname} Google News headline (35-88 chars) with Nifty 50 & Bank Nifty",
+    "seo_title": "Crisp high-CTR {lname} Google News headline (35-88 chars) with Nifty 50 & Bank Nifty for {today_str}",
     "meta_description": "Complete 95-148 char {lname} meta description sentence for Google Search",
-    "lead": "Natural {lname} news lead",
+    "lead": "Natural {lname} news lead with exact Nifty 50 & Bank Nifty live levels and pivots",
     "highlights": ["H1", "H2", "H3", "H4"],
     "sections": [
-      {{"heading": "Natural {lname} Heading 1", "body": "Full crisp section (use \\n\\n between paragraphs)"}},
-      {{"heading": "Natural {lname} Heading 2", "body": "Full crisp section (use \\n\\n between paragraphs)"}},
-      {{"heading": "Natural {lname} Heading 3", "body": "Full crisp section (use \\n\\n between paragraphs)"}}
+      {{"heading": "Natural {lname} Heading 1 on Nifty 50 & Bank Nifty Levels", "body": "140-175 words crisp section (use \\n\\n between paragraphs)"}},
+      {{"heading": "Natural {lname} Heading 2 on Pre-Open Demand & Off-Market Orders", "body": "145-180 words crisp section (use \\n\\n between paragraphs)"}},
+      {{"heading": "Natural {lname} Heading 3 on Active Large, Mid & Small Cap Movers", "body": "140-175 words crisp section (use \\n\\n between paragraphs)"}}
     ],
     "faqs": [
-      {{"q": "Natural {lname} Q1?", "a": "A1"}},
-      {{"q": "Natural {lname} Q2?", "a": "A2"}},
-      {{"q": "Natural {lname} Q3?", "a": "A3"}}
+      {{"q": "Natural {lname} Q1 about Nifty 50 & Bank Nifty pivot levels?", "a": "A1"}},
+      {{"q": "Natural {lname} Q2 about NSE pre-open buying stocks?", "a": "A2"}},
+      {{"q": "Natural {lname} Q3 about order-win stocks in focus?", "a": "A3"}}
     ]
   }}{extra_tg}
 }}
@@ -1856,21 +2019,22 @@ Return ONLY valid JSON:
     return None
 
 
-def audit_and_fix_native_pack(pack_obj, lang_code, en_bundle, py_failures):
+def audit_and_fix_native_pack(pack_obj, lang_code, context_data, py_failures):
     lname = LANG_UI[lang_code]["name"]
     style, rules = _get_native_intraday_rules(lang_code)
     alerts = "CRITICAL ERRORS TO FIX 100%:\n- " + "\n- ".join(py_failures) if py_failures else f"Python Gate passed 100/100! Now do a ruthless native {lname} Chief Editor check ({style}) — eliminate any machine-translated feel, grammar slips, or mixed scripts."
 
     prompt = f"""
 You are the Ruthless Native {lname} Chief Editor of 'Market Munafa'.
-Audit and polish this {lname} Intraday report JSON so it reads 100% HUMAN-WRITTEN and matches every number in the Verified English Master.
+Audit and polish this {lname} Intraday report JSON so it reads 100% HUMAN-WRITTEN and matches every exact number in the FRESH LIVE NSE/BSE DATA.
 {alerts}
 {rules}
-Give `"editor_score": 100` AND `"issues_found": []` ONLY when ZERO errors and ZERO unnatural lines remain.
+- STRICT PURE SCRIPT CHECK: Remove EVERY stray character from any other script (including Kannada, Malayalam, Bengali, Hindi/Gujarati cross-leaks, CJK, Cyrillic, or Arabic/Urdu).
+- Give `"editor_score": 100` AND `"issues_found": []` ONLY when ZERO errors and ZERO unnatural lines remain.
 Return ONLY valid JSON containing all keys of `pack` PLUS `"editor_score"` (int 0-100) and `"issues_found"` (list).
 
-VERIFIED ENGLISH NUMBERS REFERENCE:
-{json.dumps({"seo_title": en_bundle["seo_title"], "lead": en_bundle["en_pack"].get("lead")}, ensure_ascii=False)}
+FRESH LIVE NSE/BSE DATA:
+{json.dumps(context_data, ensure_ascii=False)}
 
 CURRENT {lname.upper()} PACK:
 {json.dumps(pack_obj, ensure_ascii=False)}
@@ -1879,24 +2043,16 @@ CURRENT {lname.upper()} PACK:
     return clean_grammar_typos(enforce_english_digits(raw), lang_hint=lang_code) if raw else None
 
 
-def generate_and_verify_5_languages(topic_label, context_data, today_str, today_key_date, cutoff_label, dynamic_angle):
-    cache = load_draft_cache(today_key_date)
-
-    # 1. અંગ્રેજી માસ્ટર (જો કેશમાં હોય તો સીધું વાપરો)
-    verified_en = cache.get("verified_en")
-    if isinstance(verified_en, dict) and verified_en.get("en_pack") and verified_en.get("seo_title"):
-        log.info("♻️ [EN] Reusing verified 200/200 English draft from today's checkpoint cache (0 API calls)!")
-    else:
-        trending_queries = fetch_live_intraday_trending_queries()
-        if trending_queries:
-            log.info("📈 Google Trends / Search Queries recovered (%d): %s", len(trending_queries), ", ".join(trending_queries[:4]))
-        log.info("✍️ [EN] Drafting human-first English Intraday report...")
+def generate_and_verify_single_language(lc, topic_label, context_data, today_str, cutoff_label, dynamic_angle, trending_queries=None):
+    """
+    એક જ ભાષા માટે તાજા લાઈવ NSE/BSE ડેટા પરથી 200/200 વેરિફાઇડ આર્ટિકલ બનાવે છે.
+    """
+    if lc == "en":
+        log.info("✍️ [EN] Drafting fresh human-first English Intraday report from live NSE/BSE data...")
         en_bundle = step1_draft_english_report(topic_label, context_data, today_str, cutoff_label, dynamic_angle, trending_queries=trending_queries)
         if not en_bundle or not en_bundle.get("en_pack"):
             return None
         time.sleep(1.2)
-
-        verified_en = None
         for rnd in range(1, MAX_AUDIT_FIX_ROUNDS + 1):
             _, pre_fails = run_hard_python_gate_en(en_bundle, context_data=context_data)
             audited = audit_and_fix_english_report(en_bundle, context_data, pre_fails)
@@ -1912,91 +2068,58 @@ def generate_and_verify_5_languages(topic_label, context_data, today_str, today_
             if ed_issues:
                 log.info("   📝 [EN] Ed Notes: %s", ed_issues[:3])
             if (post_py + ed_score) >= REQUIRED_TOTAL_SCORE and post_py == 100 and ed_score == 100 and not post_fails and not ed_issues:
-                verified_en = {k: v for k, v in audited.items() if k not in ("editor_score", "issues_found")}
-                break
+                clean_en = {k: v for k, v in audited.items() if k not in ("editor_score", "issues_found")}
+                pack = {
+                    "seo_title": clean_en["seo_title"],
+                    "meta_description": clean_en["meta_description"],
+                    **clean_en["en_pack"],
+                }
+                return {
+                    "pack": pack,
+                    "thumb_headline": clean_en.get("thumb_headline", "KEY INTRADAY PIVOT LEVELS"),
+                    "thumb_badge": clean_en.get("thumb_badge", "INTRADAY PIVOTS"),
+                    "gujarati_telegram_note": "",
+                }
             en_bundle = {k: v for k, v in audited.items() if k not in ("editor_score", "issues_found")}
             time.sleep(1.5)
+        log.warning("❌ [EN] Failed strict 200/200 quality gate in this run.")
+        return None
 
-        if not verified_en:
-            log.warning("❌ [EN] Failed strict 200/200 quality gate.")
-            return None
-
-        cache["verified_en"] = verified_en
-        cache["lang_packs"]["en"] = {
-            "seo_title": verified_en["seo_title"],
-            "meta_description": verified_en["meta_description"],
-            **verified_en["en_pack"],
-        }
-        save_draft_cache(cache)
-        log.info("💾 [EN] Saved 200/200 checkpoint to %s.", DRAFT_CACHE_FILE)
-
-    lang_packs = dict(cache.get("lang_packs") or {})
-    lang_packs["en"] = {
-        "seo_title": verified_en["seo_title"],
-        "meta_description": verified_en["meta_description"],
-        **verified_en["en_pack"],
-    }
-    gu_tg_note = str(cache.get("gujarati_telegram_note") or "").strip()
-
-    # 2. દરેક ભારતીય ભાષા (GU, HI, TA, TE) — જે કેશમાં હશે તે સીધી સ્કિપ થશે
-    for lc in ACTIVE_LANGS:
-        if lc == "en":
+    lname = LANG_UI[lc]["name"]
+    log.info("✍️ [%s] Writing fresh native %s Intraday report from live NSE/BSE data...", lc.upper(), lname)
+    res = write_native_intraday_pack(context_data, lc, today_str, cutoff_label, dynamic_angle, trending_queries=trending_queries)
+    if not res or not res.get("pack"):
+        log.warning("❌ [%s] Draft generation failed after 3 attempts.", lc.upper())
+        return None
+    gu_tg_note = str(res.get("gujarati_telegram_note") or "").strip() if lc == "gu" else ""
+    cur_pack = res["pack"]
+    time.sleep(1.2)
+    for rnd in range(1, MAX_AUDIT_FIX_ROUNDS + 1):
+        _, pre_fails = run_hard_python_gate_native(cur_pack, lc, context_data=context_data)
+        audited = audit_and_fix_native_pack(cur_pack, lc, context_data, pre_fails)
+        if not audited:
+            time.sleep(2)
             continue
-        cached_lp = lang_packs.get(lc)
-        if isinstance(cached_lp, dict) and cached_lp.get("seo_title") and cached_lp.get("sections"):
-            log.info("♻️ [%s] Reusing verified 200/200 %s draft from checkpoint cache (0 API calls)!", lc.upper(), LANG_UI[lc]["name"])
-            continue
-
-        log.info("✍️ [%s] Writing native %s Intraday report...", lc.upper(), LANG_UI[lc]["name"])
-        res = write_native_intraday_pack(verified_en, lc)
-        if not res or not res.get("pack"):
-            log.warning("❌ [%s] Draft generation failed after 3 attempts (earlier languages remain saved in cache).", lc.upper())
-            return None
-        if lc == "gu" and res.get("gujarati_telegram_note"):
-            gu_tg_note = str(res.get("gujarati_telegram_note") or "").strip()
-
-        cur_pack = res["pack"]
-        time.sleep(1.2)
-        verified_native = None
-        for rnd in range(1, MAX_AUDIT_FIX_ROUNDS + 1):
-            _, pre_fails = run_hard_python_gate_native(cur_pack, lc)
-            audited = audit_and_fix_native_pack(cur_pack, lc, verified_en, pre_fails)
-            if not audited:
-                time.sleep(2)
-                continue
-            ed_score = int(audited.get("editor_score", 0))
-            ed_issues = [str(x).strip() for x in (audited.get("issues_found") or []) if str(x).strip()]
-            post_py, post_fails = run_hard_python_gate_native(audited, lc)
-            log.info("📊 [%s] Round %d/%d -> Py: %d/100 + Ed: %d/100 = %d/200", lc.upper(), rnd, MAX_AUDIT_FIX_ROUNDS, post_py, ed_score, post_py + ed_score)
-            if post_fails:
-                log.info("   ❌ [%s] Py Errors: %s", lc.upper(), post_fails[:3])
-            if ed_issues:
-                log.info("   📝 [%s] Ed Notes: %s", lc.upper(), ed_issues[:3])
-            if (post_py + ed_score) >= REQUIRED_TOTAL_SCORE and post_py == 100 and ed_score == 100 and not post_fails and not ed_issues:
-                verified_native = {k: v for k, v in audited.items() if k not in ("editor_score", "issues_found")}
-                break
-            cur_pack = {k: v for k, v in audited.items() if k not in ("editor_score", "issues_found")}
-            time.sleep(1.5)
-
-        if not verified_native:
-            log.warning("❌ [%s] Failed strict 200/200 quality gate (earlier languages remain saved in cache).", lc.upper())
-            return None
-
-        lang_packs[lc] = verified_native
-        cache["lang_packs"][lc] = verified_native
-        if lc == "gu":
-            cache["gujarati_telegram_note"] = gu_tg_note
-        save_draft_cache(cache)
-        log.info("💾 [%s] Saved 200/200 checkpoint to %s.", lc.upper(), DRAFT_CACHE_FILE)
-
-    return {
-        "seo_title": verified_en["seo_title"],
-        "meta_description": verified_en["meta_description"],
-        "thumb_headline": verified_en.get("thumb_headline", "KEY INTRADAY PIVOT LEVELS"),
-        "thumb_badge": verified_en.get("thumb_badge", "INTRADAY PIVOTS"),
-        "gujarati_telegram_note": gu_tg_note,
-        "lang_packs": lang_packs,
-    }
+        ed_score = int(audited.get("editor_score", 0))
+        ed_issues = [str(x).strip() for x in (audited.get("issues_found") or []) if str(x).strip()]
+        post_py, post_fails = run_hard_python_gate_native(audited, lc, context_data=context_data)
+        log.info("📊 [%s] Round %d/%d -> Py: %d/100 + Ed: %d/100 = %d/200", lc.upper(), rnd, MAX_AUDIT_FIX_ROUNDS, post_py, ed_score, post_py + ed_score)
+        if post_fails:
+            log.info("   ❌ [%s] Py Errors: %s", lc.upper(), post_fails[:3])
+        if ed_issues:
+            log.info("   📝 [%s] Ed Notes: %s", lc.upper(), ed_issues[:3])
+        if (post_py + ed_score) >= REQUIRED_TOTAL_SCORE and post_py == 100 and ed_score == 100 and not post_fails and not ed_issues:
+            clean_pack = {k: v for k, v in audited.items() if k not in ("editor_score", "issues_found")}
+            return {
+                "pack": clean_pack,
+                "thumb_headline": "",
+                "thumb_badge": "",
+                "gujarati_telegram_note": gu_tg_note,
+            }
+        cur_pack = {k: v for k, v in audited.items() if k not in ("editor_score", "issues_found")}
+        time.sleep(1.5)
+    log.warning("❌ [%s] Failed strict 200/200 quality gate in this run — continuing to next language!", lc.upper())
+    return None
 
 
 # ==========================================
@@ -2154,7 +2277,7 @@ def _paragraphs_html(body_text):
     )
 
 
-def build_single_lang_intraday_html(lang_code, pack, middle_data_html, chart_url, related_posts, today_str, ist_now):
+def build_single_lang_intraday_html(lang_code, pack, middle_data_html, chart_url, related_posts, today_str, ist_now, available_langs=None):
     ui = LANG_UI[lang_code]
     iso_date = ist_now.isoformat(timespec="seconds")
     display_time = ist_now.strftime("%B %d, %Y, %I:%M %p IST")
@@ -2164,17 +2287,40 @@ def build_single_lang_intraday_html(lang_code, pack, middle_data_html, chart_url
     hero_placeholder = "__MM_THUMB_URL__"
     esc_title_attr = html.escape(post_title, quote=True)
 
+    live_set = set(available_langs or ACTIVE_LANGS)
+    pending_codes = [c for c in ACTIVE_LANGS if c not in live_set]
     lang_links = []
     for code in ACTIVE_LANGS:
         lbl = LANG_UI[code]["btn"]
         if code == lang_code:
             lang_links.append(
-                f'<span aria-current="page" style="padding:8px 16px; border:1px solid #0f172a; border-radius:6px; background:#0f172a; color:#ffffff; font-weight:700; font-size:14px;">{html.escape(lbl)}</span>'
+                f'<span aria-current="page" style="padding:9px 18px; border:1.5px solid #0f172a; border-radius:8px; background:#0f172a; color:#ffffff; font-weight:700; font-size:14.5px;">{html.escape(lbl)}</span>'
+            )
+        elif code in live_set:
+            lang_links.append(
+                f'<a href="__MM_URL_{code.upper()}__" hreflang="{LANG_UI[code]["in_lang"]}" style="padding:9px 18px; border:1.5px solid #cbd5e1; border-radius:8px; background:#ffffff; color:#0f172a; font-weight:700; font-size:14.5px; text-decoration:none;">{html.escape(lbl)}</a>'
             )
         else:
             lang_links.append(
-                f'<a href="__MM_URL_{code.upper()}__" hreflang="{LANG_UI[code]["in_lang"]}" style="padding:8px 16px; border:1px solid #cbd5e1; border-radius:6px; background:#ffffff; color:#0f172a; font-weight:700; font-size:14px; text-decoration:none;">{html.escape(lbl)}</a>'
+                f'<button type="button" onclick="mmShowPending_{uid}(\'{code}\')" style="padding:9px 18px; border:1.5px solid #cbd5e1; border-radius:8px; background:#ffffff; color:#334155; font-weight:700; font-size:14.5px; font-family:inherit; cursor:pointer;">{html.escape(lbl)}</button>'
             )
+
+    pending_notice_html = ""
+    if pending_codes:
+        pending_map_json = json.dumps({c: PENDING_LANG_MESSAGES.get(c, PENDING_LANG_MESSAGES["en"]) for c in pending_codes}, ensure_ascii=False)
+        pending_notice_html = f"""
+      <div id="mm-pending-{uid}" role="status" aria-live="polite" style="display:none; background:#fffbeb; border:1.5px solid #f59e0b; border-left:4px solid #d97706; color:#92400e; border-radius:8px; padding:12px 16px; margin:-8px 0 18px 0; font-size:14.5px; font-weight:700; text-align:center; line-height:1.6;"></div>
+      <script>
+        (function(){{
+          var m = {pending_map_json};
+          window["mmShowPending_{uid}"] = function(lc){{
+            var box = document.getElementById("mm-pending-{uid}");
+            if (!box) return;
+            box.textContent = m[lc] || "";
+            box.style.display = "block";
+          }};
+        }})();
+      </script>"""
 
     high_li = "".join(f"<li style='margin-bottom:8px; color:#1e293b; line-height:1.7;'>{html.escape(str(k))}</li>" for k in (pack.get("highlights") or []) if k)
 
@@ -2250,9 +2396,9 @@ def build_single_lang_intraday_html(lang_code, pack, middle_data_html, chart_url
       <div style="font-size: 13px; color: #64748b; text-align: center; margin-bottom: 14px;">
         {html.escape(ui['snapshot_lbl'])}: <time datetime="{iso_date}">{display_time}</time> &nbsp;|&nbsp; {html.escape(ui['source_lbl'])}
       </div>
-      <nav class="mm-langbar" aria-label="Language Switcher" style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:center; background:#f8fafc; padding:10px 12px; border-radius:8px; border:1px solid #e2e8f0; margin-bottom:18px;">
+      <nav class="mm-langbar" aria-label="Language Switcher" style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:center; background:#f8fafc; padding:12px 14px; border-radius:10px; border:1px solid #e2e8f0; margin-bottom:18px;">
         {"".join(lang_links)}
-      </nav>
+      </nav>{pending_notice_html}
       <p style="font-size: 16px; line-height: 1.85; color: #0f172a; background: #f8fafc; padding: 15px 18px; border-radius: 8px; border: 1px solid #e2e8f0; border-left: 4px solid #1d4ed8; margin-bottom: 18px;">
         <strong>{html.escape(ui['summary_lbl'])}:</strong> {html.escape(str(pack.get('lead', '')))}
       </p>
@@ -2343,36 +2489,210 @@ def send_telegram_alert(text_msg, local_thumb_path="", photo_url=""):
 # ==========================================
 # 10. MAIN RUNNER
 # ==========================================
+def _find_todays_intraday_post_on_site(recent_posts, today_key_date):
+    for rp in (recent_posts or []):
+        iso_d = str(rp.get("iso_date") or rp.get("published") or "")[:10]
+        if iso_d != today_key_date:
+            continue
+        t_low = str(rp.get("title") or "").lower()
+        lbls = " ".join(str(x).lower() for x in (rp.get("labels") or []))
+        if "intraday" in lbls or ("nifty" in t_low and ("bank" in t_low or "pivot" in t_low or "intraday" in t_low)):
+            return rp
+    return None
+
+
+def _make_today_intraday_slug(en_title, today_key_date):
+    """એક દિવસની બધી 5 ભાષાઓ માટે એક જ ફિક્સ URL Slug — ક્યારેય નવી/ડુપ્લિકેટ પોસ્ટ નહીં બને."""
+    return f"nifty-50-bank-nifty-intraday-levels-{today_key_date}"
+
+
+def _publish_passed_languages_now(
+    pub_state,
+    newly_passed_pages,
+    labels,
+    recent_posts,
+    today_key_date,
+    today_str,
+    ist_now,
+    index_pulse,
+    movers_chart,
+    thumb_headline,
+    thumb_badge,
+    overview_key,
+):
+    """
+    જે ભાષાઓ આ રનમાં 200/200 પાસ થઈ છે તેને અગાઉ પબ્લિશ થયેલી ભાષાઓ સાથે જોડીને
+    તરત જ વેબસાઈટ પર પબ્લિશ કરે છે (અગાઉ પબ્લિશ થયેલી ભાષાઓનો ટેક્સ્ટ અને URL અકબંધ રહે છે).
+    """
+    if not newly_passed_pages:
+        return False
+
+    merged_pages = dict(pub_state.get("published_pages") or {})
+    merged_pages.update(newly_passed_pages)
+
+    if "en" not in merged_pages:
+        log.warning("⚠️ English (EN) primary page not yet passed/published — cannot publish native-only pages without EN root URL.")
+        return False
+
+    ready_langs = [lc for lc in ACTIVE_LANGS if lc in merged_pages]
+    en_title = str(merged_pages["en"]["pack"]["seo_title"]).strip()
+    custom_slug = pub_state.get("slug") or _make_today_intraday_slug(en_title, today_key_date)
+
+    # પ્રથમ વખત પબ્લિશ થાય ત્યારે જ થમ્બનેલ બનાવો; પછીના રનમાં એ જ થમ્બનેલ રીયુઝ કરો
+    existing_thumb_url = str(pub_state.get("thumb_url") or "").strip()
+    local_thumb_path = None
+    if not existing_thumb_url:
+        slug_id = hashlib.md5(f"{today_key_date}|{custom_slug}".encode()).hexdigest()[:10]
+        nifty_sub = f"NIFTY {index_pulse[0]['level']} | S1 {index_pulse[0]['support']} | R1 {index_pulse[0]['resistance']}" if index_pulse else f"NIFTY, BANK NIFTY & PRE-OPEN • {today_str}"
+        local_thumb_path = create_local_unique_thumbnail(
+            "NIFTY 50 & BANK NIFTY",
+            thumb_headline or "KEY INTRADAY PIVOT LEVELS",
+            thumb_badge or "INTRADAY PIVOTS",
+            nifty_sub,
+            slug_id,
+            get_total_posted_count(),
+        )
+
+    lang_payloads = {}
+    for lc in ready_langs:
+        pg = merged_pages[lc]
+        pg_dt = ist_now
+        if pg.get("ist_iso"):
+            try:
+                pg_dt = datetime.fromisoformat(pg["ist_iso"])
+            except Exception:
+                pg_dt = ist_now
+        article_html, meta_desc = build_single_lang_intraday_html(
+            lc,
+            pg["pack"],
+            pg["middle_html"],
+            pg.get("chart_url", movers_chart),
+            recent_posts,
+            pg.get("today_str", today_str),
+            pg_dt,
+            available_langs=ready_langs,
+        )
+        lang_payloads[lc] = {
+            "title": str(pg["pack"]["seo_title"]).strip()[:115],
+            "body_html": article_html,
+            "description": meta_desc,
+        }
+
+    run_final_pre_publish_html_gate(lang_payloads)
+
+    if not POST_TO_WEBSITE:
+        log.info("ℹ️ POST_TO_WEBSITE=false; skipping publish.")
+        return False
+
+    try:
+        pub_res = publish_multilingual_to_website(
+            lang_payloads=lang_payloads,
+            labels=labels,
+            thumb_url=existing_thumb_url,
+            local_thumb_path=local_thumb_path,
+            custom_slug=custom_slug,
+        )
+    except Exception as exc:
+        log.warning("⚠️ Website Publish Error: %s", exc)
+        return False
+
+    live_url = pub_res.get("url", "")
+    all_urls = pub_res.get("urls", {"en": live_url})
+    final_thumb = pub_res.get("thumbnail") or existing_thumb_url
+    if not live_url:
+        log.warning("⚠️ Website publish returned empty URL.")
+        return False
+
+    # પબ્લિશ થયેલી દરેક ભાષાને સ્ટેટ અને SQLite માં સેવ કરો જેથી આગળના રનમાં સ્કિપ થાય
+    pub_state["slug"] = custom_slug
+    pub_state["thumb_url"] = final_thumb
+    pub_state["published_langs"] = ready_langs
+    pub_state["published_pages"] = merged_pages
+    for lc in newly_passed_pages:
+        save_published_lang_in_db(
+            today_key_date,
+            lc,
+            custom_slug,
+            lang_payloads[lc]["title"],
+            all_urls.get(lc, live_url),
+        )
+
+    if all(lc in ready_langs for lc in ACTIVE_LANGS):
+        save_key_in_db(overview_key, en_title, live_url)
+
+    newly_tag = ", ".join(lc.upper() for lc in newly_passed_pages)
+    all_tag = ", ".join(lc.upper() for lc in ready_langs)
+    log.info("✅ Published NEW languages [%s] immediately! Total Live Today [%s]:", newly_tag, all_tag)
+    for lc, u in all_urls.items():
+        log.info("   🔗 [%s] %s", lc.upper(), u)
+
+    # Telegram અલર્ટ (દિવસમાં ૧ વાર — GU અથવા EN લાઈવ થતાં તરત)
+    if not pub_state.get("telegram_sent") and ("gu" in ready_langs or "en" in ready_langs):
+        gu_url = all_urls.get("gu") or live_url
+        live_labels = " | ".join(LANG_UI[c]["btn"] for c in ready_langs if c != "gu") or "English"
+        tg_txt = (
+            f"📊 <b>{html.escape(en_title)}</b>\n\n"
+            f"{html.escape(pub_state.get('gujarati_telegram_note', ''))}\n\n"
+            f'🌐 <a href="{html.escape(gu_url, quote=True)}"><b>ગુજરાતીમાં પૂરો રિપોર્ટ વાંચો</b></a>\n'
+            f'🔗 <a href="{html.escape(live_url, quote=True)}">{html.escape(live_labels)}</a>\n\n'
+            f"✅ <b>Market Munafa</b> (માત્ર શૈક્ષણિક માહિતી, રોકાણની સલાહ નથી)"
+        )
+        send_telegram_alert(tg_txt, local_thumb_path=local_thumb_path or "", photo_url=final_thumb or movers_chart)
+        pub_state["telegram_sent"] = True
+
+    save_published_state(pub_state)
+    return True
+
+
 def run_intraday_bot():
     init_db()
     ist_now = get_ist_now()
     today_str = ist_now.strftime("%d %b %Y")
     today_key_date = ist_now.strftime("%Y-%m-%d")
-    is_manual_run = os.environ.get("GITHUB_EVENT_NAME", "") == "workflow_dispatch"
     is_monday = ist_now.weekday() == 0
-
     overview_key = f"{today_key_date}|market_intraday_single_mega_report"
-    if not is_manual_run and is_key_in_db(overview_key):
-        log.info("⏭️ આજનો (%s) Intraday રિપોર્ટ પહેલેથી પબ્લિશ થઈ ચૂક્યો છે.", today_str)
-        return
 
-    existing_cache = load_draft_cache(today_key_date)
-    cached_langs = set((existing_cache.get("lang_packs") or {}).keys())
-    pending_langs = [lc for lc in ACTIVE_LANGS if lc not in cached_langs]
-    if pending_langs:
-        min_calls_needed = len(pending_langs) * 2
-        if not GEMINI_LIMITER.can_call(min_calls_needed):
-            log.warning("🛑 Daily Gemini limit too low (%d left) for remaining languages: %s.", GEMINI_LIMITER.remaining_today(), pending_langs)
-            return
+    # 1. આજે કઈ-કઈ ભાષાઓ ખરેખર પબ્લિશ થઈ ચૂકી છે તે સ્ટેટ + DB + વેબસાઈટ પરથી ચેક કરો
+    pub_state = load_published_state(today_key_date)
+    db_pub_langs = get_published_langs_in_db(today_key_date)
 
-    log.info("🌐 Active Intraday Languages: %s | Already Cached Today: %s", ", ".join(lc.upper() for lc in ACTIVE_LANGS), ", ".join(sorted(lc.upper() for lc in cached_langs)) or "None")
     posts_fetch_limit = 250 if is_monday else 100
     recent_posts = fetch_existing_posts(limit=posts_fetch_limit)
-    if not is_manual_run and is_similar_to_recent_posts(f"Nifty 50 Bank Nifty Intraday Outlook {today_str}", "Nifty 50 Bank Nifty", recent_posts):
-        log.info("⏭️ આજની Intraday પોસ્ટ વેબસાઈટ પર પહેલેથી હાજર છે.")
+    site_today_post = _find_todays_intraday_post_on_site(recent_posts, today_key_date)
+
+    published_set = set(pub_state.get("published_langs") or []) | set(db_pub_langs.keys())
+    if site_today_post:
+        if not pub_state.get("slug") and site_today_post.get("slug"):
+            pub_state["slug"] = str(site_today_post["slug"]).strip()
+        if not pub_state.get("thumb_url") and (site_today_post.get("thumb") or site_today_post.get("thumbnail")):
+            pub_state["thumb_url"] = str(site_today_post.get("thumb") or site_today_post.get("thumbnail")).strip()
+        site_langs = site_today_post.get("langs")
+        if isinstance(site_langs, dict):
+            published_set.update(k for k in site_langs.keys() if k in ACTIVE_LANGS)
+
+    # જો સ્થાનિક રીતે EN પેજ ડેટા ઉપલબ્ધ ન હોય (દા.ત. કેશ ડિલીટ થયું હોય) તો બાકી ભાષા સાથે EN પણ ફ્રેશ બનાવી લો
+    pending_langs = [lc for lc in ACTIVE_LANGS if lc not in published_set]
+    if pending_langs and "en" not in (pub_state.get("published_pages") or {}) and "en" not in pending_langs:
+        log.info("ℹ️ Local EN page snapshot missing; including EN with pending languages to preserve root index.")
+        pending_langs = ["en"] + pending_langs
+
+    log.info(
+        "🌐 Active Languages: %s | Already Published Today (SKIP): %s | Pending (FRESH NSE DATA): %s",
+        ", ".join(lc.upper() for lc in ACTIVE_LANGS),
+        ", ".join(lc.upper() for lc in ACTIVE_LANGS if lc in published_set) or "None",
+        ", ".join(lc.upper() for lc in pending_langs) or "None",
+    )
+
+    if not pending_langs:
+        log.info("✅ આજની (%s) બધી %d ભાષાઓ પહેલેથી પબ્લિશ થઈ ચૂકી છે — સ્કિપ કર્યું.", today_str, len(ACTIVE_LANGS))
         return
 
-    log.info("Fetching live NSE/BSE market data, Pre-Open buying & Post-4 PM order stocks...")
+    if not GEMINI_LIMITER.can_call(2):
+        log.warning("🛑 Daily Gemini limit too low (%d left) to generate even 1 language.", GEMINI_LIMITER.remaining_today())
+        return
+
+    # 2. દરેક રનમાં હંમેશા NSE અને BSE પરથી 100% નવો લાઈવ ડેટા લાવો (ક્યારેય જૂનો કેશ ડેટા નહીં!)
+    log.info("🔄 Fetching FRESH LIVE NSE/BSE market data, Pre-Open buying & Post-4 PM order stocks...")
     nse_sess, nse_headers = create_nse_session()
     index_pulse = get_index_morning_pulse(nse_sess, nse_headers)
     preopen_buying = get_nse_preopen_high_buying_stocks(nse_sess, nse_headers, max_count=8)
@@ -2382,10 +2702,14 @@ def run_intraday_bot():
     upcoming_today = get_official_bse_results_calendar()
 
     dynamic_angle = build_dynamic_intraday_angle(index_pulse, preopen_buying, after_hours_orders, is_monday)
+    trending_queries = fetch_live_intraday_trending_queries()
+    if trending_queries:
+        log.info("📈 Google Trends / Search Queries recovered (%d): %s", len(trending_queries), ", ".join(trending_queries[:4]))
 
     overview_context = {
         "report_type": "Daily Live NSE/BSE Intraday Data, Pre-Open Buying & Order Watchlist",
         "date": today_str,
+        "snapshot_time_ist": ist_now.strftime("%I:%M %p IST"),
         "pivot_calculation_basis": "Previous Completed Trading Day High, Low, Close",
         "indices": index_pulse,
         "nse_preopen_high_buying_900_to_915": preopen_buying,
@@ -2399,83 +2723,96 @@ def run_intraday_bot():
         "official_bse_filings": announcements[:5],
     }
 
-    try:
-        verified = generate_and_verify_5_languages("Nifty 50 & Bank Nifty", overview_context, today_str, today_key_date, cutoff_label, dynamic_angle)
-    except DailyGeminiQuotaExhausted as qe:
-        log.warning("🛑 %s", qe)
-        return
-    if not verified:
-        log.warning("🚫 200/200 સ્કોર પાસ ન થવાથી Intraday પોસ્ટ પબ્લિશ કરી નથી (પૂર્ણ થયેલી ભાષાઓ કેશમાં સેવ છે).")
-        return
-
-    save_key = f"{overview_key}|manual_{ist_now.strftime('%H%M%S')}" if is_manual_run else overview_key
-    slug_id = hashlib.md5(save_key.encode()).hexdigest()[:10]
-    nifty_sub = f"NIFTY {index_pulse[0]['level']} | S1 {index_pulse[0]['support']} | R1 {index_pulse[0]['resistance']}" if index_pulse else f"NIFTY, BANK NIFTY & PRE-OPEN • {today_str}"
-
-    local_thumb_path = create_local_unique_thumbnail(
-        "NIFTY 50 & BANK NIFTY",
-        verified.get("thumb_headline", "KEY INTRADAY PIVOT LEVELS"),
-        verified.get("thumb_badge", "INTRADAY PIVOTS"),
-        nifty_sub,
-        slug_id,
-        get_total_posted_count(),
-    )
     movers_chart = generate_intraday_movers_chart(categorized, today_str)
+    labels = [lb for lb in (["INTRADAY", "MARKET NEWS"] + (["STOCKS RESULT"] if upcoming_today else [])) if lb in APPROVED_LABELS][:3]
 
-    lang_payloads = {}
+    # 3. જેમ જેમ દરેક ભાષા 200/200 પાસ થાય તેમ તેમ તરત જ એ જ એક પોસ્ટમાં સ્વિચર સાથે પબ્લિશ થાય!
+    #    જે ભાષા બાકી હશે તે સ્વિચરમાં "ઉભા રહો પોસ્ટ લખાઈ રહી છે" મેસેજ બતાવશે અને આગળના રનમાં નવા NSE ડેટાથી ગોઠવાઈ જશે.
+    published_any_this_run = False
+    thumb_headline = "KEY INTRADAY PIVOT LEVELS"
+    thumb_badge = "INTRADAY PIVOTS"
+
     for lc in ACTIVE_LANGS:
-        pack = verified["lang_packs"][lc]
+        if lc not in pending_langs:
+            log.info("⏭️ [%s] Already published today — skipping (0 API calls)!", lc.upper())
+            continue
+
+        # જો EN હજી સુધી પબ્લિશ ન થયું હોય અને EN સિવાયની ભાષા આવે, તો પહેલા EN લાઈવ થવું જરૂરી છે
+        if lc != "en" and "en" not in (pub_state.get("published_pages") or {}):
+            log.warning("⚠️ Skipping [%s] until English (EN) primary post is live.", lc.upper())
+            break
+
+        if not GEMINI_LIMITER.can_call(2):
+            log.warning("🛑 Daily Gemini quota (%d left) insufficient for [%s]. Stopping cleanly.", GEMINI_LIMITER.remaining_today(), lc.upper())
+            break
+
+        res = None
+        max_fresh_tries = 2 if lc == "en" else 1
+        for fresh_try in range(1, max_fresh_tries + 1):
+            try:
+                res = generate_and_verify_single_language(
+                    lc,
+                    "Nifty 50 & Bank Nifty",
+                    overview_context,
+                    today_str,
+                    cutoff_label,
+                    dynamic_angle,
+                    trending_queries=trending_queries,
+                )
+            except DailyGeminiQuotaExhausted as qe:
+                log.warning("🛑 %s — stopping cleanly (already published languages remain live).", qe)
+                return
+            except Exception as exc:
+                log.warning("⚠️ [%s] Unexpected error (%s) — continuing to next language!", lc.upper(), exc)
+                res = None
+            if res and res.get("pack"):
+                break
+            if fresh_try < max_fresh_tries and GEMINI_LIMITER.can_call(2):
+                log.info("🔄 [%s] Retrying with a fresh draft (%d/%d)...", lc.upper(), fresh_try + 1, max_fresh_tries)
+
+        if not res or not res.get("pack"):
+            log.warning("⚠️ [%s] Did not pass 200/200 in this run — switcher will show pending message; continuing to next language!", lc.upper())
+            continue
+
+        if lc == "en":
+            thumb_headline = res.get("thumb_headline") or thumb_headline
+            thumb_badge = res.get("thumb_badge") or thumb_badge
+        if lc == "gu" and res.get("gujarati_telegram_note"):
+            pub_state["gujarati_telegram_note"] = res["gujarati_telegram_note"]
+
         middle_html = build_localized_middle_data_html(
             lc, index_pulse, preopen_buying, after_hours_orders,
             categorized, upcoming_today, today_str, cutoff_label, is_monday,
         )
-        article_html, meta_desc = build_single_lang_intraday_html(
-            lc, pack, middle_html, movers_chart, recent_posts, today_str, ist_now,
-        )
-        lang_payloads[lc] = {
-            "title": str(pack["seo_title"]).strip()[:115],
-            "body_html": article_html,
-            "description": meta_desc,
+        single_page = {
+            lc: {
+                "pack": res["pack"],
+                "middle_html": middle_html,
+                "chart_url": movers_chart,
+                "today_str": today_str,
+                "ist_iso": ist_now.isoformat(timespec="seconds"),
+            }
         }
-
-    run_final_pre_publish_html_gate(lang_payloads)
-
-    labels = [lb for lb in (["INTRADAY", "MARKET NEWS"] + (["STOCKS RESULT"] if upcoming_today else [])) if lb in APPROVED_LABELS][:3]
-    if not POST_TO_WEBSITE:
-        log.info("ℹ️ POST_TO_WEBSITE=false; skipping publish.")
-        return
-
-    try:
-        pub_res = publish_multilingual_to_website(
-            lang_payloads=lang_payloads,
+        log.info("✅ [%s] Passed 200/200! Publishing immediately into today's single post...", lc.upper())
+        ok = _publish_passed_languages_now(
+            pub_state=pub_state,
+            newly_passed_pages=single_page,
             labels=labels,
-            thumb_url="",
-            local_thumb_path=local_thumb_path,
+            recent_posts=recent_posts,
+            today_key_date=today_key_date,
+            today_str=today_str,
+            ist_now=ist_now,
+            index_pulse=index_pulse,
+            movers_chart=movers_chart,
+            thumb_headline=thumb_headline,
+            thumb_badge=thumb_badge,
+            overview_key=overview_key,
         )
-    except Exception as exc:
-        log.warning("⚠️ Website Publish Error (all 5 drafts stay saved in cache for next retry): %s", exc)
-        return
+        if ok:
+            published_any_this_run = True
 
-    live_url = pub_res.get("url", "")
-    all_urls = pub_res.get("urls", {"en": live_url})
-    if live_url:
-        save_key_in_db(save_key, verified["seo_title"], live_url)
-        clear_draft_cache()
-        log.info("✅ Published 5-LANGUAGE Live NSE/BSE Intraday Report in 1 Atomic Commit:")
-        for lc, u in all_urls.items():
-            log.info("   🔗 [%s] %s", lc.upper(), u)
-
-        gu_url = all_urls.get("gu") or live_url
-        tg_txt = (
-            f"📊 <b>{html.escape(verified['seo_title'])}</b>\n\n"
-            f"{html.escape(verified.get('gujarati_telegram_note', ''))}\n\n"
-            f'🌐 <a href="{html.escape(gu_url, quote=True)}"><b>ગુજરાતીમાં પૂરો રિપોર્ટ વાંચો</b></a>\n'
-            f'🔗 <a href="{html.escape(live_url, quote=True)}">English | हिन्दी | தமிழ் | తెలుగు</a>\n\n'
-            f"✅ <b>Market Munafa</b> (માત્ર શૈક્ષણિક માહિતી, રોકાણની સલાહ નથી)"
-        )
-        send_telegram_alert(tg_txt, local_thumb_path=local_thumb_path, photo_url=movers_chart)
-    else:
-        log.warning("⚠️ Website publish failed for Intraday report (drafts preserved in cache).")
+    if not published_any_this_run:
+        log.warning("🚫 આ રનમાં કોઈ નવી ભાષા પબ્લિશ થઈ નથી — આગળના રનમાં ફરી નવા NSE ડેટાથી પ્રયાસ થશે.")
 
 
 if __name__ == "__main__":
