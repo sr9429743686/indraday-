@@ -44,15 +44,12 @@ from web_publisher import fetch_existing_posts, publish_multilingual_to_website
 # 1. CONFIGURATION & CREDENTIALS
 # ==========================================
 IST_TZ = timezone(timedelta(hours=5, minutes=30))
-
 SITE_BASE_URL = (
     os.environ.get("SITE_BASE_URL")
     or "https://marketmunafa.com"
 ).strip('"\' ').rstrip("/")
-
 SITE_LOGO_URL = os.environ.get("SITE_LOGO_URL", f"{SITE_BASE_URL}/logo.png").strip('"\' ')
 AUTHOR_NAME = os.environ.get("AUTHOR_NAME", "Sachin Patel").strip('"\' ')
-
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip('"\' ')
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip('"\' ')
 
@@ -66,7 +63,6 @@ GEMINI_API_KEYS = list(dict.fromkeys([
     k.strip('"\' ') for k in re.split(r"[,\s;]+", RAW_GEMINI) if len(k.strip('"\' ')) > 10
 ]))
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip('"\' ')
-
 GEMINI_MAX_PER_MINUTE = int(os.environ.get("GEMINI_MAX_PER_MINUTE", "14"))
 GEMINI_MAX_PER_DAY = int(os.environ.get("GEMINI_MAX_PER_DAY", "499"))
 GEMINI_STATE_FILE = ".gemini_quota_state.json"
@@ -82,7 +78,7 @@ AUTHOR_IMAGE_CANDIDATES = ["1001185905_2.png", "author.png", "1001185905.png", "
 
 REQUIRED_TOTAL_SCORE = 200
 MAX_AUDIT_FIX_ROUNDS = 4
-MIN_ENGLISH_WORDS = 430
+MIN_ENGLISH_WORDS = 420
 DB_PATH = os.environ.get("INTRADAY_DB_PATH", "intraday_seen.sqlite3")
 DRAFT_CACHE_FILE = os.environ.get("INTRADAY_DRAFT_CACHE", ".intraday_draft_cache.json")
 POST_TO_WEBSITE = os.environ.get("POST_TO_WEBSITE", "true").lower() == "true"
@@ -384,7 +380,6 @@ AUTO_REPLACE_CLICHES = [
 
 ARABIC_URDU_RE = re.compile(r"[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]")
 UNSUPPORTED_SCRIPT_RE = re.compile(r"[\u0980-\u0A7F\u0B00-\u0B7F\u0C80-\u0D7F\u0400-\u04FF\u4E00-\u9FFF]")
-
 INDIC_DIGIT_TRANS = str.maketrans({
     chr(base + d): str(d)
     for base in [0x0966, 0x0AE6, 0x0BE6, 0x0C66]
@@ -396,6 +391,118 @@ THUMB_THEMES = [
     {"bg1": (7, 32, 32), "bg2": (16, 82, 78), "accent": (253, 224, 71), "accent_txt": (15, 23, 42), "badge": (234, 88, 12), "glow": (45, 212, 191), "chart": (74, 222, 128)},
     {"bg1": (24, 14, 46), "bg2": (64, 26, 114), "accent": (251, 191, 36), "accent_txt": (15, 23, 42), "badge": (225, 29, 72), "glow": (192, 132, 252), "chart": (56, 189, 248)},
     {"bg1": (18, 24, 36), "bg2": (44, 56, 82), "accent": (56, 189, 248), "accent_txt": (15, 23, 42), "badge": (22, 163, 74), "glow": (250, 204, 21), "chart": (52, 211, 153)},
+    {"bg1": (15, 23, 42), "bg2": (30, 58, 95), "accent": (16, 185, 129), "accent_txt": (15, 23, 42), "badge": (217, 119, 6), "glow": (110, 231, 183), "chart": (250, 204, 21)},
+]
+
+# 5 અલગ-અલગ માનવીય લેખન શૈલી અને પેજ લેઆઉટ (જેથી રોજની ઇન્ટ્રાડે પોસ્ટ એકસરખા AI ટેમ્પલેટ જેવી ન લાગે)
+HUMAN_WRITING_STYLES = [
+    {
+        "id": "WIRE_DISPATCH",
+        "name": "Direct Morning Desk Dispatch (Wire-Service Reporter)",
+        "theme_idx": 0,
+        "en_voice": (
+            "STYLE 1 — WIRE-SERVICE MARKET DESK: Write like a sharp Mumbai market reporter filing the 9:15 AM opening note. "
+            "Put exact Nifty 50 and Bank Nifty spot levels plus central Pivot (PP) in the first 20 words. "
+            "Keep sentences crisp (10-18 words), zero commentary fluff, let verified NSE/BSE numbers do the work."
+        ),
+        "en_h2_examples": (
+            "Craft 3 thoughtful, story-specific human headings — e.g. "
+            "'Nifty 50 and Bank Nifty Setup at Today\\'s Open ({today_str})', "
+            "'Pre-Open Buying Pockets and Overnight Order Disclosures', "
+            "'Where Action Is Building Across Large, Mid and Small Cap Counters'."
+        ),
+        "gu_voice": "સીધો ન્યૂઝરૂમ રિપોર્ટર અંદાજ — કોઈ લાંબી પ્રસ્તાવના વગર પહેલા જ વાક્યમાં Nifty 50, Bank Nifty ના સ્પોટ અને પિવોટ લેવલની સીધી વાત.",
+        "gu_h2_examples": "દા.ત. `આજના ઓપનિંગમાં Nifty 50 અને Bank Nifty ના મુખ્ય લેવલ`, `પ્રી-ઓપન ખરીદી અને બજાર પછીના નવા ઓર્ડર`, `Large, Mid અને Small Cap માં કયા શેર્સ સક્રિય છે?`",
+        "hi_voice": "सीधा न्यूज़रूम रिपोर्टर अंदाज — बिना लंबी भूमिका के पहले ही वाक्य में Nifty 50 और Bank Nifty के स्पॉट और पिवट लेवल्स की सीधी बात।",
+        "hi_h2_examples": "जैसे: `आज के ओपन में Nifty 50 और Bank Nifty के अहम लेवल्स`, `प्री-ओपन खरीदारी और बाजार के बाद मिले नए ऑर्डर`, `Large, Mid और Small Cap में कहां हलचल है?`",
+        "ta_voice": "நேரடி சந்தை செய்தி அறை நடை — முதல் வரியிலேயே Nifty 50 மற்றும் Bank Nifty பிவோட் நிலைகளைத் தெளிவாகக் கூறுங்கள்.",
+        "te_voice": "నేరుగా మార్కెట్ న్యూస్‌రూమ్ శైలి — మొదటి వాక్యంలోనే Nifty 50 మరియు Bank Nifty పివోట్ స్థాయిలను సూటిగా చెప్పండి.",
+    },
+    {
+        "id": "TRADER_NOTEBOOK",
+        "name": "Thoughtful Desk Trader Notebook (Grounded Analyst)",
+        "theme_idx": 1,
+        "en_voice": (
+            "STYLE 2 — THOUGHTFUL TRADER NOTEBOOK: Write like a seasoned Indian equity trader jotting down practical pre-session notes. "
+            "Explain calmly how Nifty 50 and Bank Nifty sit relative to their S1 support and R1 resistance, and what pre-open order depth implies for opening-hour volatility. "
+            "Use grounded, human transitions ('What stands out on the screen this morning is...', 'Beyond the headline indices, the real activity sits in...')."
+        ),
+        "en_h2_examples": (
+            "Craft 3 reflective, human-thoughtful headings — e.g. "
+            "'Reading Nifty 50 and Bank Nifty Pivot Zones Before the Bell', "
+            "'What NSE Pre-Open Order Depth and Off-Market Deals Signal', "
+            "'Tracking Breadth Across Large, Mid and Small Cap Movers'."
+        ),
+        "gu_voice": "અનુભવી ટ્રેડરની નોટબુક જેવો વિચારશીલ અંદાજ — S1 સપોર્ટ, R1 રેઝિસ્ટન્સ અને પ્રી-ઓપન ઓર્ડર ડેપ્થનું પ્રેક્ટિકલ અર્થઘટન સમજાવતો ટોન.",
+        "gu_h2_examples": "દા.ત. `સ્ક્રીન પર આજના Nifty 50 અને Bank Nifty પિવોટ ઝોનની સમજ`, `પ્રી-ઓપન બાયિંગ અને ઓફ-માર્કેટ ઓર્ડર શું સંકેત આપે છે?`, `Large, Mid અને Small Cap શેર્સમાં બજારની દિશા`",
+        "hi_voice": "अनुभवी ट्रेडर की नोटबुक जैसा विचारशील अंदाज — S1 सपोर्ट, R1 रेजिस्टेंस और प्री-ओपन ऑर्डर डेप्थ का व्यावहारिक मतलब समझाने वाला टोन।",
+        "hi_h2_examples": "जैसे: `स्क्रीन पर आज के Nifty 50 और Bank Nifty पिवट जोन की समझ`, `प्री-ओपन खरीदारी और ऑफ-मार्केट ऑर्डर क्या संकेत दे रहे हैं?`, `Large, Mid और Small Cap शेयरों में आज का रुझान`",
+        "ta_voice": "அனுபவமுள்ள டிரேடரின் சிந்தனைக் குறிப்பு நடை — S1 ஆதரவு, R1 எதிர்ப்பு மற்றும் ப்ரீ-ஓபன் தேவையை நிதானமாக விளக்குங்கள்.",
+        "te_voice": "అనుభవజ్ఞుడైన ట్రేడర్ నోట్‌బుక్ శైలి — S1 సపోర్ట్, R1 రెసిస్టెన్స్ మరియు ప్రీ-ఓపెన్ డిమాండ్ అర్థాన్ని స్పష్టంగా వివరించండి.",
+    },
+    {
+        "id": "QA_EXPLAINER",
+        "name": "Conversational Morning Q&A Briefing",
+        "theme_idx": 2,
+        "en_voice": (
+            "STYLE 3 — CONVERSATIONAL MORNING Q&A: Write as if you are answering the exact three questions an Indian retail trader asks over morning tea "
+            "before the NSE opening bell. Phrase the 3 section headings as natural trader questions and answer each directly in the first sentence underneath."
+        ),
+        "en_h2_examples": (
+            "Craft 3 natural question-style headings — e.g. "
+            "'Where Are Nifty 50 and Bank Nifty Support and Resistance Today?', "
+            "'Which Counters Show Strong Pre-Open Demand and Fresh Order Flow?', "
+            "'Which Large, Mid and Small Cap Stocks Are Seeing Sharp Moves?'."
+        ),
+        "gu_voice": "સવારની ચા સાથે સામાન્ય ટ્રેડરના મનમાં ઊઠતા સવાલોના સીધા જવાબ આપતો સંવાદ અંદાજ — ત્રણેય હેડિંગ્સ જાણે ટ્રેડર પોતે પૂછતો હોય તેવા રાખો.",
+        "gu_h2_examples": "દા.ત. `આજે Nifty 50 અને Bank Nifty ના કયા સપોર્ટ-રેઝિસ્ટન્સ ધ્યાનમાં રાખવા?`, `પ્રી-ઓપનમાં કયા શેર્સમાં ખરીદીનું જોર અને નવા ઓર્ડર છે?`, `Large, Mid અને Small Cap માં કયા શેર્સમાં મોટી હલચલ છે?`",
+        "hi_voice": "सुबह की चाय पर आम ट्रेडर के मन में उठने वाले सवालों के सीधे जवाब देने वाली संवादात्मक शैली — तीनों हेडिंग सवालों के रूप में हों।",
+        "hi_h2_examples": "जैसे: `आज Nifty 50 और Bank Nifty के कौन से सपोर्ट और रेजिस्टेंस अहम हैं?`, `प्री-ओपन में किन शेयरों में खरीदारी का जोर और नए ऑर्डर हैं?`, `Large, Mid और Small Cap में किन शेयरों में तेज हलचल है?`",
+        "ta_voice": "சாமானிய முதலீட்டாளரின் காலை நேரக் கேள்விகளுக்கு நேரடியாகப் பதிலளிக்கும் உரையாடல் நடை.",
+        "te_voice": "ఉదయం మార్కెట్ ప్రారంభానికి ముందు ట్రేడర్ మనసులో వచ్చే ప్రశ్నలకు సూటిగా సమాధానమిచ్చే సంభాషణ శైలి.",
+    },
+    {
+        "id": "SECTOR_PULSE",
+        "name": "Market Breadth & Segment Pulse Report",
+        "theme_idx": 3,
+        "en_voice": (
+            "STYLE 4 — MARKET BREADTH & SEGMENT PULSE: Frame today's session through market breadth — start with index spot vs pivot positioning, "
+            "then compare where momentum is concentrated across Large Cap, Mid Cap, Small Cap, and pre-open buying counters, alongside fresh corporate orders."
+        ),
+        "en_h2_examples": (
+            "Craft 3 breadth-focused headings — e.g. "
+            "'Benchmark Index Positioning: Nifty 50 & Bank Nifty Levels ({today_str})', "
+            "'Stock-Specific Triggers: NSE Pre-Open Demand & Post-Close Orders', "
+            "'Segment Breakdown Across Large, Mid and Small Cap Movers'."
+        ),
+        "gu_voice": "માર્કેટ બ્રેડ્થ અને સેગમેન્ટ પલ્સ અંદાજ — બેન્ચમાર્ક ઇન્ડેક્સની સાથે Large, Mid અને Small Cap માં ક્યાં વોલ્યુમ અને ડિમાન્ડ છે તે સ્પષ્ટ સમજાવો.",
+        "gu_h2_examples": "દા.ત. `બેન્ચમાર્ક ઇન્ડેક્સની સ્થિતિ: Nifty 50 અને Bank Nifty લેવલ્સ`, `સ્ટોક-સ્પેસિફિક ટ્રિગર્સ: પ્રી-ઓપન ડિમાન્ડ અને નવા ઓર્ડર`, `Large, Mid અને Small Cap સેગમેન્ટમાં આજની ચાલ`",
+        "hi_voice": "मार्केट ब्रेथ और सेगमेंट पल्स अंदाज — बेंचमार्क इंडेक्स के साथ Large, Mid और Small Cap में कहां वॉल्यूम और डिमांड है, इसे साफ बताएं।",
+        "hi_h2_examples": "जैसे: `बेंचमार्क इंडेक्स की स्थिति: Nifty 50 और Bank Nifty लेवल्स`, `स्टॉक-स्पेसिफिक ट्रिगर्स: प्री-ओपन डिमांड और नए ऑर्डर`, `Large, Mid और Small Cap सेगमेंट में आज की चाल`",
+        "ta_voice": "சந்தை அகலம் மற்றும் Large, Mid, Small Cap பிரிவுகளின் செயல்பாட்டை ஒப்பிட்டு விளக்கும் நடை.",
+        "te_voice": "మార్కెట్ బ్రెడ్త్ మరియు Large, Mid, Small Cap విభాగాల కదలికలను పోల్చి వివరించే శైలి.",
+    },
+    {
+        "id": "COMPACT_BULLETIN",
+        "name": "Crisp Morning Market Bulletin (Zero-Fluff)",
+        "theme_idx": 4,
+        "en_voice": (
+            "STYLE 5 — CRISP MORNING MARKET BULLETIN: Write for a busy trader who wants complete clarity in 90 seconds before 9:15 AM. "
+            "Use tight 2-sentence paragraphs packed with verified S1/PP/R1 numbers, pre-open demand ratios, and off-market order names — zero extra padding."
+        ),
+        "en_h2_examples": (
+            "Craft 3 crisp, direct headings — e.g. "
+            "'Nifty 50 & Bank Nifty Numbers on the Desk ({today_str})', "
+            "'Pre-Open Buying Depth and Fresh Corporate Orders', "
+            "'Active Movers Across NIFTY 50, Midcap and Smallcap'."
+        ),
+        "gu_voice": "વ્યસ્ત ટ્રેડર માટે ૯૦ સેકન્ડમાં પૂરી સ્પષ્ટતા આપતું મુદ્દાસર માર્કેટ બુલેટિન — ટૂંકા ૨-વાક્યના ફકરા અને સીધા આંકડા.",
+        "gu_h2_examples": "દા.ત. `આજના સેશન માટે Nifty 50 અને Bank Nifty ના ચોક્કસ આંકડા`, `પ્રી-ઓપન બાયિંગ ડેપ્થ અને નવા કોર્પોરેટ ઓર્ડર`, `NIFTY 50, Midcap અને Smallcap ના સક્રિય શેર્સ`",
+        "hi_voice": "व्यस्त ट्रेडर के लिए 90 सेकंड में पूरी स्पष्टता देने वाला संक्षिप्त मार्केट बुलेटिन — छोटे 2-वाक्य वाले पैराग्राफ और सीधे आंकड़े।",
+        "hi_h2_examples": "जैसे: `आज के सत्र के लिए Nifty 50 और Bank Nifty के सटीक आंकड़े`, `प्री-ओपन बाइंग डेप्थ और नए कॉर्पोरेट ऑर्डर`, `NIFTY 50, Midcap और Smallcap के सक्रिय शेयर`",
+        "ta_voice": "சுருக்கமான, நேரடியான காலை சந்தை அறிக்கை — சிறிய பத்திகள் மற்றும் துல்லியமான எண்கள்.",
+        "te_voice": "బిజీ ట్రేడర్ల కోసం సూటిగా, తక్కువ మాటల్లో స్పష్టమైన ఉదయపు మార్కెట్ బులెటిన్.",
+    },
 ]
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
@@ -544,6 +651,7 @@ def load_published_state(today_key_date):
         "date": today_key_date,
         "slug": "",
         "thumb_url": "",
+        "writing_style": "",
         "published_langs": [],
         "published_pages": {},
         "gujarati_telegram_note": "",
@@ -559,6 +667,7 @@ def load_published_state(today_key_date):
                 "date": today_key_date,
                 "slug": str(data.get("slug") or ""),
                 "thumb_url": str(data.get("thumb_url") or ""),
+                "writing_style": str(data.get("writing_style") or ""),
                 "published_langs": [lc for lc in ALL_SUPPORTED_LANGS if lc in data.get("published_langs", [])],
                 "published_pages": dict(data.get("published_pages") or {}),
                 "gujarati_telegram_note": str(data.get("gujarati_telegram_note") or ""),
@@ -628,7 +737,6 @@ def clean_grammar_typos(obj, lang_hint=""):
         s = re.sub(r"\bAn\s+(Rs\.?|₹)", r"A \1", s)
         for pat, rep in AUTO_REPLACE_CLICHES:
             s = re.sub(pat, rep, s, flags=re.IGNORECASE)
-
         if lang_hint == "hi" or re.search(r"[\u0900-\u097F]", s):
             s = s.replace("दोपहर 4:00 PM IST", "शाम 4:00 बजे IST")
             s = s.replace("दोपहर 4:00 PM", "शाम 4:00 बजे")
@@ -640,7 +748,6 @@ def clean_grammar_typos(obj, lang_hint=""):
             s = s.replace("निष्कर्ष के तौर पर", "संक्षेप में")
             s = re.sub(r"(\d[\d,\.]*)\s+crores?\b", r"\1 करोड़", s, flags=re.IGNORECASE)
             s = re.sub(r"(\d[\d,\.]*)\s+lakhs?\b", r"\1 लाख", s, flags=re.IGNORECASE)
-
         if lang_hint == "gu" or re.search(r"[\u0A80-\u0AFF]", s):
             s = s.replace("પ્રજ ઇન્ડસ્ટ્રીઝ", "પ્રાજ ઇન્ડસ્ટ્રીઝ")
             s = s.replace("બૌર્સીસ પર", "શેરબજારમાં")
@@ -651,15 +758,12 @@ def clean_grammar_typos(obj, lang_hint=""):
             s = re.sub(r"\bપ\s+(પોઝિટિવ)", r"\1", s)
             s = re.sub(r"(\d[\d,\.]*)\s+crores?\b", r"\1 કરોડ", s, flags=re.IGNORECASE)
             s = re.sub(r"(\d[\d,\.]*)\s+lakhs?\b", r"\1 લાખ", s, flags=re.IGNORECASE)
-
         if lang_hint == "ta" or re.search(r"[\u0B80-\u0BFF]", s):
             s = re.sub(r"(\d[\d,\.]*)\s+crores?\b", r"\1 கோடி", s, flags=re.IGNORECASE)
             s = re.sub(r"(\d[\d,\.]*)\s+lakhs?\b", r"\1 லட்சம்", s, flags=re.IGNORECASE)
-
         if lang_hint == "te" or re.search(r"[\u0C00-\u0C7F]", s):
             s = re.sub(r"(\d[\d,\.]*)\s+crores?\b", r"\1 కోట్లు", s, flags=re.IGNORECASE)
             s = re.sub(r"(\d[\d,\.]*)\s+lakhs?\b", r"\1 లక్షలు", s, flags=re.IGNORECASE)
-
         return s
     if isinstance(obj, list):
         return [clean_grammar_typos(x, lang_hint=lang_hint) for x in obj]
@@ -730,9 +834,12 @@ def save_published_lang_in_db(today_key_date, lang_code, slug, title, live_url):
 
 
 def get_total_posted_count():
-    with sqlite3.connect(DB_PATH) as conn:
-        row = conn.execute("SELECT COUNT(*) FROM intraday_posted").fetchone()
-        return int(row[0]) if row else 0
+    try:
+        with sqlite3.connect(DB_PATH) as conn:
+            row = conn.execute("SELECT COUNT(*) FROM intraday_posted").fetchone()
+            return int(row[0]) if row else 0
+    except Exception:
+        return 0
 
 
 def save_key_in_db(post_key, title, blog_url):
@@ -744,47 +851,85 @@ def save_key_in_db(post_key, title, blog_url):
         conn.commit()
 
 
-def build_dynamic_intraday_angle(index_pulse, preopen_buying, after_hours_orders, is_monday):
+def select_human_writing_style(today_key_date="", recent_posts=None):
+    """રોજની ઇન્ટ્રાડે પોસ્ટમાં 5 અલગ-અલગ માનવીય લેખન અને લેઆઉટ સ્ટાઇલ રોટેટ કરે છે જેથી રોજ એકસરખું ન લાગે."""
+    last_intraday_style = ""
+    for rp in (recent_posts or []):
+        if not isinstance(rp, dict):
+            continue
+        lbls = " ".join(str(x).lower() for x in (rp.get("labels") or []))
+        t_low = str(rp.get("title") or "").lower()
+        if "intraday" in lbls or ("nifty" in t_low and ("pivot" in t_low or "intraday" in t_low)):
+            st_val = str(rp.get("writing_style") or "").strip()
+            if st_val:
+                last_intraday_style = st_val
+                break
+
+    seed_num = get_total_posted_count()
+    if today_key_date:
+        try:
+            seed_num += datetime.strptime(today_key_date, "%Y-%m-%d").toordinal()
+        except Exception:
+            seed_num += int(hashlib.md5(today_key_date.encode()).hexdigest()[:4], 16)
+
+    chosen = HUMAN_WRITING_STYLES[seed_num % len(HUMAN_WRITING_STYLES)]
+    if last_intraday_style and chosen["id"] == last_intraday_style:
+        chosen = HUMAN_WRITING_STYLES[(seed_num + 1) % len(HUMAN_WRITING_STYLES)]
+    return chosen
+
+
+def build_dynamic_intraday_angle(index_pulse, preopen_buying, after_hours_orders, is_monday, style_cfg=None, today_str=""):
     nifty = next((x for x in (index_pulse or []) if "nifty 50" in x.get("name", "").lower()), None)
     pct = float(nifty.get("pct_num", 0.0)) if nifty else 0.0
     n_ord = len(after_hours_orders or [])
     n_po = len(preopen_buying or [])
 
+    style_obj = style_cfg or HUMAN_WRITING_STYLES[0]
+    h2_guide = style_obj["en_h2_examples"].replace("{today_str}", today_str or get_ist_now().strftime("%d %b %Y"))
+
     if is_monday and n_ord >= 3:
-        return (
-            f"WEEKEND ORDER FLOW & MONDAY OPEN ANGLE: {n_ord} corporate order wins came in over the weekend window. "
-            "Lead with how Nifty 50 and Bank Nifty open against their pivot levels, then spotlight the fresh order-book counters and pre-open buying pockets."
+        data_hook = (
+            f"DATA HOOK (WEEKEND ORDER FLOW): {n_ord} corporate order wins came in over the weekend window. "
+            "Lead with Nifty 50 and Bank Nifty pivot levels, then spotlight the fresh order-book counters and pre-open buying pockets."
         )
-    if pct >= 0.65:
-        return (
-            f"BULLISH MOMENTUM & RESISTANCE-TEST ANGLE: Nifty 50 is up {pct:+.2f}%. "
-            "Frame the piece around whether benchmark indices can hold above the central Pivot (PP) and test R1, alongside where buying depth is strongest in the NSE pre-open."
+    elif pct >= 0.65:
+        data_hook = (
+            f"DATA HOOK (BULLISH MOMENTUM): Nifty 50 is up {pct:+.2f}%. "
+            "Frame the piece around whether benchmark indices hold above central Pivot (PP) and test R1, alongside strongest NSE pre-open buying depth."
         )
-    if pct <= -0.65:
-        return (
-            f"CAUTION & SUPPORT-DEFENSE ANGLE: Nifty 50 is trading down {pct:+.2f}%. "
+    elif pct <= -0.65:
+        data_hook = (
+            f"DATA HOOK (SUPPORT DEFENSE): Nifty 50 is down {pct:+.2f}%. "
             "Frame the story calmly around key S1 support zones on Nifty 50 and Bank Nifty, while highlighting stocks showing relative buying strength or fresh order backing."
         )
-    if n_po >= 5:
-        return (
-            "RANGE-BOUND INDEX, STOCK-SPECIFIC ACTION ANGLE: Benchmark indices are hovering near their Pivot (PP), "
-            f"so focus tightly on stock-specific action — {n_po} NSE pre-open high-buying counters and active Mid/Small Cap movers."
+    elif n_po >= 5:
+        data_hook = (
+            f"DATA HOOK (STOCK-SPECIFIC ACTION): Benchmark indices sit close to central Pivot (PP), "
+            f"so spotlight the {n_po} NSE pre-open high-buying counters and active Mid/Small Cap movers."
         )
+    else:
+        data_hook = (
+            "DATA HOOK (MORNING DESK): Lead with Nifty 50 and Bank Nifty pivot zones, "
+            "followed by pre-open order-book demand, after-hours corporate orders, and active Large/Mid/Small Cap movers."
+        )
+
     return (
-        "CRISP MORNING DESK ANGLE: Write like a sharp Mumbai markets editor — lead with Nifty 50 and Bank Nifty pivot zones, "
-        "followed by pre-open order-book demand, after-hours corporate orders, and active Large/Mid/Small Cap movers."
+        f"ASSIGNED HUMAN PERSONA [{style_obj['id']}]: {style_obj['en_voice']}\n"
+        f"{data_hook}\n"
+        f"HEADING CRAFT INSTRUCTION: {h2_guide}"
     )
 
 
 # ==========================================
-# 4. THUMBNAIL ENGINE
+# 4. GOOGLE DISCOVER THUMBNAIL ENGINE (1280x720)
 # ==========================================
 def load_author_photo():
     for fname in AUTHOR_IMAGE_CANDIDATES:
         if os.path.exists(fname):
             return Image.open(fname).convert("RGBA")
     for fname in sorted(os.listdir(".")):
-        if fname.lower().endswith((".png", ".jpg", ".jpeg", ".webp")) and not fname.startswith("thumb_"):
+        fl = fname.lower()
+        if fl.endswith((".png", ".jpg", ".jpeg", ".webp")) and not fl.startswith(("thumb_", "logo", "input_file_")):
             return Image.open(fname).convert("RGBA")
     return None
 
@@ -869,6 +1014,11 @@ def draw_candlestick_bg(canvas, th, seed_str):
 
 
 def create_local_unique_thumbnail(main_label, thumb_headline, badge_text, sub_info, slug_id, theme_index=0):
+    """
+    Google Discover & Google News ઑપ્ટિમાઇઝ્ડ થમ્બનેલ:
+    - 1280 x 720 px (16:9 રેશિયો, Google Discover ના 1200px+ નિયમ મુજબ)
+    - quality=92 અને subsampling=0 સાથે મોબાઇલ ફીડમાં શાર્પ અક્ષરો
+    """
     W, H = 1280, 720
     th = THUMB_THEMES[theme_index % len(THUMB_THEMES)]
     canvas = Image.new("RGBA", (W, H), (*th["bg1"], 255))
@@ -879,8 +1029,8 @@ def create_local_unique_thumbnail(main_label, thumb_headline, badge_text, sub_in
         g = int(th["bg1"][1] + (th["bg2"][1] - th["bg1"][1]) * t)
         b = int(th["bg1"][2] + (th["bg2"][2] - th["bg1"][2]) * t)
         draw.line([(0, y), (W, y)], fill=(r, g, b, 255))
-    canvas = draw_candlestick_bg(canvas, th, slug_id)
 
+    canvas = draw_candlestick_bg(canvas, th, slug_id)
     lights = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     ldraw = ImageDraw.Draw(lights)
     ldraw.ellipse([710, 30, 1310, 650], fill=(*th["glow"], 95))
@@ -922,7 +1072,7 @@ def create_local_unique_thumbnail(main_label, thumb_headline, badge_text, sub_in
     draw.rectangle([0, 0, W, 9], fill=(*th["accent"], 255))
     TEXT_X, MAX_W = 56, 660
 
-    clean_badge = re.sub(r"[^A-Za-z0-9\s\-&|]", "", str(badge_text or "INTRADAY PIVOTS")).strip().upper()[:30]
+    clean_badge = re.sub(r"[^A-Za-z0-9\s\-&|•]", "", str(badge_text or "INTRADAY PIVOTS")).strip().upper()[:32]
     f_badge = load_thumb_font(24, bold=True)
     tb = draw.textbbox((0, 0), clean_badge, font=f_badge)
     bw = min(MAX_W, (tb[2] - tb[0]) + 56)
@@ -930,7 +1080,7 @@ def create_local_unique_thumbnail(main_label, thumb_headline, badge_text, sub_in
     draw.text((TEXT_X + 28, 57), clean_badge, font=f_badge, fill=(255, 255, 255, 255))
 
     clean_main = " ".join(re.sub(r"[^\x20-\x7E&]", "", str(main_label)).split()).upper()[:26]
-    f_main, main_lines = fit_text_box(draw, clean_main, MAX_W - 28, start_sz=54, min_sz=34, max_lines=2)
+    f_main, main_lines = fit_text_box(draw, clean_main, MAX_W - 28, start_sz=48, min_sz=32, max_lines=1)
     y_cur = 128
     for idx, line in enumerate(main_lines):
         lb = draw.textbbox((0, 0), line, font=f_main)
@@ -945,8 +1095,8 @@ def create_local_unique_thumbnail(main_label, thumb_headline, badge_text, sub_in
             y_cur += lh + 22
 
     clean_hl = " ".join(re.sub(r"[^\x20-\x7E₹%+.-]", "", str(thumb_headline)).split()).upper()
-    f_hl, hl_lines = fit_text_box(draw, clean_hl, MAX_W, start_sz=44, min_sz=28, max_lines=3)
-    y_cur += 10
+    f_hl, hl_lines = fit_text_box(draw, clean_hl, MAX_W, start_sz=44, min_sz=28, max_lines=2)
+    y_cur += 12
     for line in hl_lines:
         lb = draw.textbbox((0, 0), line, font=f_hl)
         draw.text((TEXT_X + 4, y_cur + 4), line, font=f_hl, fill=(0, 0, 0, 230))
@@ -955,17 +1105,24 @@ def create_local_unique_thumbnail(main_label, thumb_headline, badge_text, sub_in
 
     clean_sub = re.sub(r"[^\x20-\x7E₹,.%|•\-]", "", str(sub_info)).strip().upper()
     if clean_sub:
-        draw.text((TEXT_X, min(H - 122, y_cur + 14)), clean_sub[:46], font=load_thumb_font(23, bold=True), fill=(203, 213, 225, 255))
+        f_sub = load_thumb_font(23, bold=True)
+        sb = draw.textbbox((0, 0), clean_sub[:46], font=f_sub)
+        sub_y = min(H - 134, y_cur + 16)
+        draw.rounded_rectangle([TEXT_X - 6, sub_y - 8, min(TEXT_X + MAX_W, TEXT_X + (sb[2] - sb[0]) + 24), sub_y + (sb[3] - sb[1]) + 14], radius=8, fill=(15, 23, 42, 210))
+        draw.text((TEXT_X + 8, sub_y), clean_sub[:46], font=f_sub, fill=(226, 232, 240, 255))
 
     bar_y = H - 72
     draw.rectangle([0, bar_y, W, H], fill=(10, 15, 28, 248))
     draw.rectangle([0, bar_y, W, bar_y + 4], fill=(*th["accent"], 255))
-    draw.rounded_rectangle([46, bar_y + 14, 326, H - 12], radius=7, fill=(*th["accent"], 255))
-    draw.text((64, bar_y + 21), "MARKET MUNAFA", font=load_thumb_font(27, bold=True), fill=(15, 23, 42, 255))
-    draw.text((350, bar_y + 23), f"NSE/BSE LIVE DATA   •   {get_ist_now().strftime('%d %b %Y').upper()}", font=load_thumb_font(23, bold=False), fill=(226, 232, 240, 255))
+    f_brand = load_thumb_font(26, bold=True)
+    bb_m = draw.textbbox((0, 0), "MARKET MUNAFA", font=f_brand)
+    brand_r = 46 + (bb_m[2] - bb_m[0]) + 40
+    draw.rounded_rectangle([46, bar_y + 14, brand_r, H - 12], radius=7, fill=(*th["accent"], 255))
+    draw.text((66, bar_y + 21), "MARKET MUNAFA", font=f_brand, fill=(15, 23, 42, 255))
+    draw.text((brand_r + 24, bar_y + 23), f"NSE/BSE LIVE DATA   •   {get_ist_now().strftime('%d %b %Y').upper()}", font=load_thumb_font(23, bold=False), fill=(226, 232, 240, 255))
 
     out_path = os.path.join(THUMBNAIL_DIR, f"thumb_intra_{slug_id}.jpg")
-    canvas.convert("RGB").save(out_path, "JPEG", quality=90, optimize=True)
+    canvas.convert("RGB").save(out_path, "JPEG", quality=92, optimize=True, subsampling=0)
     return out_path
 
 
@@ -1005,7 +1162,6 @@ def fetch_prev_day_ohlc_yahoo(symbol):
         highs = quote.get("high") or []
         lows = quote.get("low") or []
         closes = quote.get("close") or []
-
         today_ist = get_ist_now().date()
         valid_days = []
         for ts, h, l, c in zip(timestamps, highs, lows, closes):
@@ -1013,10 +1169,8 @@ def fetch_prev_day_ohlc_yahoo(symbol):
                 continue
             d_ist = datetime.fromtimestamp(ts, tz=IST_TZ).date()
             valid_days.append((d_ist, float(h), float(l), float(c)))
-
         if not valid_days:
             return None
-
         prev_days = [row for row in valid_days if row[0] < today_ist]
         chosen = prev_days[-1] if prev_days else valid_days[-1]
         return {"high": chosen[1], "low": chosen[2], "close": chosen[3], "date": chosen[0].isoformat()}
@@ -1059,13 +1213,11 @@ def fetch_nse_indices_live(nse_sess, nse_headers):
             prev_c = float(item.get("previousClose") or last_p)
             diff = last_p - prev_c
             pct = float(item.get("percentChange") or ((diff / prev_c) * 100 if prev_c else 0))
-
             prev_ohlc = fetch_prev_day_ohlc_yahoo(y_sym)
             if prev_ohlc:
                 lv = calculate_standard_pivots(prev_ohlc["high"], prev_ohlc["low"], prev_ohlc["close"], fallback_price=prev_c, is_index=True)
             else:
                 lv = calculate_standard_pivots(0, 0, 0, fallback_price=prev_c, is_index=True)
-
             pulse_list.append({
                 "name": disp_name,
                 "level": f"{last_p:,.1f}",
@@ -1122,10 +1274,8 @@ def fetch_nse_index_movers(nse_sess, nse_headers, index_name, cap_label, max_cou
                 "pChange": f"{pct:.2f}",
                 "pct_num": round(pct, 2),
             })
-
         raw_movers.sort(key=lambda x: abs(x["pct_num"]), reverse=True)
         top_movers = raw_movers[:max_count]
-
         for m in top_movers:
             prev_ohlc = fetch_prev_day_ohlc_yahoo(f"{m['ticker']}.NS")
             if prev_ohlc:
@@ -1133,7 +1283,6 @@ def fetch_nse_index_movers(nse_sess, nse_headers, index_name, cap_label, max_cou
             else:
                 m["levels"] = calculate_standard_pivots(0, 0, 0, fallback_price=m["prev_c_num"], is_index=False)
             m.pop("prev_c_num", None)
-
         return top_movers
     except Exception as exc:
         log.warning("NSE equity-stockIndices (%s) warning: %s", index_name, exc)
@@ -1148,7 +1297,6 @@ def get_nse_preopen_high_buying_stocks(nse_sess, nse_headers, max_count=8):
         res = nse_sess.get("https://www.nseindia.com/api/market-data-pre-open?key=ALL", headers=po_headers, timeout=15)
         if res.status_code != 200:
             return results
-
         for row in (res.json() or {}).get("data", []):
             meta = row.get("metadata") or {}
             detail = (row.get("detail") or {}).get("preOpenMarket") or {}
@@ -1159,14 +1307,12 @@ def get_nse_preopen_high_buying_stocks(nse_sess, nse_headers, max_count=8):
             sell_qty = float(detail.get("totalSellQuantity") or 0)
             if not symbol or last_p < 50 or buy_qty <= 0 or buy_qty <= sell_qty:
                 continue
-
             if sell_qty <= 0:
                 sell_qty_str = "0 (No Sellers)"
                 ratio_str = "Buyers Only"
             else:
                 sell_qty_str = fmt_volume(sell_qty)
                 ratio_str = f"{round(buy_qty / sell_qty, 2):.2f}x"
-
             results.append({
                 "symbol": symbol,
                 "price": f"₹{last_p:,.2f}",
@@ -1204,16 +1350,13 @@ def fetch_yahoo_ohlc_snapshot(symbol, is_index=False):
         closes = quote.get("close") or []
         opens = quote.get("open") or []
         vols = quote.get("volume") or []
-
         valid_closes = [float(x) for x in closes if x is not None]
         valid_opens = [float(x) for x in opens if x is not None]
         valid_vols = [float(x) for x in vols if x is not None]
-
         curr = float(meta.get("regularMarketPrice") or (valid_closes[-1] if valid_closes else 0.0))
         prev = float(meta.get("previousClose") or (valid_closes[-2] if len(valid_closes) >= 2 else curr))
         if curr <= 0 or prev <= 0:
             return None
-
         today_ist = get_ist_now().date()
         valid_days = []
         for ts, h, l, c in zip(timestamps, highs, lows, closes):
@@ -1221,7 +1364,6 @@ def fetch_yahoo_ohlc_snapshot(symbol, is_index=False):
                 continue
             d_ist = datetime.fromtimestamp(ts, tz=IST_TZ).date()
             valid_days.append((d_ist, float(h), float(l), float(c)))
-
         prev_days = [row for row in valid_days if row[0] < today_ist]
         if prev_days:
             _, p_h, p_l, p_c = prev_days[-1]
@@ -1229,7 +1371,6 @@ def fetch_yahoo_ohlc_snapshot(symbol, is_index=False):
             _, p_h, p_l, p_c = valid_days[-1]
         else:
             p_h, p_l, p_c = 0.0, 0.0, 0.0
-
         ref_o = float(valid_opens[-1]) if valid_opens else curr
         vol = float(meta.get("regularMarketVolume") or (valid_vols[-1] if valid_vols else 0))
         diff = curr - prev
@@ -1351,7 +1492,6 @@ def generate_intraday_movers_chart(categories, today_str):
 def get_after_hours_order_posts(recent_posts, max_count=None):
     ist_now = get_ist_now()
     is_monday = ist_now.weekday() == 0
-
     if is_monday:
         cutoff_dt = (ist_now - timedelta(days=3)).replace(hour=16, minute=0, second=0, microsecond=0)
         end_dt = ist_now.replace(hour=9, minute=0, second=0, microsecond=0)
@@ -1369,10 +1509,8 @@ def get_after_hours_order_posts(recent_posts, max_count=None):
         r"\b(derivative\s+contracts?|currency\s+derivatives?|futures?\s+contracts?|options?\s+contracts?|sebi\s+nod|exposure\s+limits?|offload|stake\s+sale|pledges?|mps\s+norms?)\b",
         flags=re.I,
     )
-
     order_posts = []
     seen_urls = set()
-
     for rp in (recent_posts or []):
         title = str(rp.get("title") or "").strip()
         url = str(rp.get("url") or "").strip()
@@ -1387,7 +1525,6 @@ def get_after_hours_order_posts(recent_posts, max_count=None):
                 post_dt = post_dt.replace(tzinfo=IST_TZ)
             else:
                 post_dt = post_dt.astimezone(IST_TZ)
-
             in_window = (cutoff_dt <= post_dt <= end_dt) if end_dt is not None else (post_dt >= cutoff_dt)
             if in_window:
                 if url.startswith("/"):
@@ -1406,7 +1543,6 @@ def get_after_hours_order_posts(recent_posts, max_count=None):
             continue
         if max_count is not None and len(order_posts) >= max_count:
             break
-
     log.info("✅ Found %d order posts for window (%s).", len(order_posts), cutoff_label)
     return order_posts, cutoff_label
 
@@ -1509,7 +1645,6 @@ def call_ai_json(prompt_text, temperature=0.25):
                     break
             if attempt_round == 0:
                 time.sleep(10)
-
     if OpenAI is not None and OPENROUTER_KEYS:
         for _ in range(len(OPENROUTER_ROTATOR.keys)):
             or_idx, or_key = OPENROUTER_ROTATOR.acquire_key(estimated_tokens=est_tokens)
@@ -1659,7 +1794,6 @@ def _extract_verified_context_number_pool(context_data):
             all_nums.add(f"{fv:.2f}".rstrip("0").rstrip("."))
         except Exception:
             pass
-
     for idx in (context_data or {}).get("indices") or []:
         for k in ("level", "pivot", "support", "s2", "resistance", "r2"):
             s = str(idx.get(k) or "").replace(",", "")
@@ -1729,7 +1863,6 @@ def verify_intraday_numbers(pack, lang_code, context_data=None, seo_title="", me
             pass
         errs.append(f"NUMERIC ERROR ({lname}): Rupee figure '₹{raw_r}' is NOT present in the verified live NSE/BSE data. Use ONLY exact verified figures.")
         break
-
     return errs
 
 
@@ -1740,7 +1873,6 @@ def run_hard_python_gate_en(en_bundle, context_data=None):
     if en_bundle.get("meta_description") and len(str(en_bundle["meta_description"]).strip()) > 155:
         en_bundle["meta_description"] = clean_meta_description(en_bundle["meta_description"], max_len=152, lang_code="en")
     meta_d = " ".join(str(en_bundle.get("meta_description") or "").split()).strip()
-
     if len(seo_t) < 40 or len(seo_t) > 82:
         failures.append(f"seo_title length ({len(seo_t)}) must be 44-78 chars for Google Discover/News CTR.")
     if len(meta_d) < 105 or len(meta_d) > 155 or meta_d[-1] not in ".!?":
@@ -1749,26 +1881,22 @@ def run_hard_python_gate_en(en_bundle, context_data=None):
         last_word = re.sub(r"[^a-z]", "", meta_d.split()[-1].lower())
         if last_word in DANGLING_META_ENDINGS:
             failures.append(f"meta_description ends abruptly on an incomplete word ('...{meta_d[-30:]}'). Rewrite as a complete sentence under 148 chars.")
-
     flat = flatten_pack({**pack, "seo_title": seo_t, "meta_description": meta_d})
     en_words = len(re.findall(r"[A-Za-z0-9]+", flat))
     if en_words < MIN_ENGLISH_WORDS:
-        failures.append(f"English report too short ({en_words} words; minimum {MIN_ENGLISH_WORDS} required).")
-
+        failures.append(f"English report too short ({en_words} words; add concrete context to reach 450-560 words, minimum {MIN_ENGLISH_WORDS}).")
     if len(pack.get("highlights") or []) < 4:
         failures.append("English highlights must have 4 crisp factual points.")
     if len(pack.get("sections") or []) < 3:
         failures.append("English pack must have 3 distinct, non-repetitive sections.")
     if len(pack.get("faqs") or []) < 3:
         failures.append("English pack must have 3 complete FAQs.")
-
     failures.extend(check_cross_script_contamination(flat, "en"))
     if "**" in flat or "##" in flat:
         failures.append("Raw markdown (** or ##) found in English report.")
     banned = [p for p in BANNED_AI_AND_POLICY_PHRASES if p in flat.lower()]
     if banned:
         failures.append(f"AI clichés or policy-violating phrases found in English: {banned}.")
-
     for idx_s, sec in enumerate(pack.get("sections") or [], 1):
         h_low = str(sec.get("heading") or "").strip().lower()
         if any(bh in h_low for bh in BANNED_TEMPLATE_HEADINGS):
@@ -1776,9 +1904,7 @@ def run_hard_python_gate_en(en_bundle, context_data=None):
         paras = [p.strip() for p in re.split(r"\n\s*\n", str(sec.get("body") or "").strip()) if p.strip()]
         if any(len(p.split()) > 95 for p in paras):
             failures.append(f"Section #{idx_s} has an overly long paragraph (>95 words). Split into crisp 2-3 sentence paragraphs.")
-
     failures.extend(verify_intraday_numbers(pack, "en", context_data=context_data, seo_title=seo_t, meta_desc=meta_d))
-
     return (100 if not failures else max(0, 100 - len(failures) * 15)), failures
 
 
@@ -1786,27 +1912,21 @@ def run_hard_python_gate_native(lang_pack, lang_code, context_data=None):
     failures = []
     rng = SCRIPT_RANGES[lang_code]
     lname = LANG_UI[lang_code]["name"]
-
     if lang_pack.get("meta_description") and len(str(lang_pack["meta_description"]).strip()) > 155:
         lang_pack["meta_description"] = clean_meta_description(lang_pack["meta_description"], max_len=152, lang_code=lang_code)
-
     seo_t = str(lang_pack.get("seo_title") or "").strip()
     meta_d = str(lang_pack.get("meta_description") or "").strip()
     t_c, t_r = script_stats(seo_t, rng, ignore_market_terms=True)
     if len(seo_t) < 25 or len(seo_t) > 110 or t_c < 8 or t_r < 0.30:
         failures.append(f"{lname} seo_title ('{seo_t[:45]}') must be 30-100 chars and written naturally in {lname} script (chars={t_c}, ratio={t_r:.2f}).")
-
     m_c, m_r = script_stats(meta_d, rng, ignore_market_terms=True)
     if len(meta_d) < 70 or len(meta_d) > 160 or m_c < 20 or m_r < 0.40:
         failures.append(f"{lname} meta_description ({len(meta_d)} chars) must be a complete 80-155 char sentence in {lname} script (chars={m_c}, ratio={m_r:.2f}).")
-
     lead_c, lead_r = script_stats(lang_pack.get("lead", ""), rng, ignore_market_terms=True)
     if lead_c < 25 or lead_r < 0.35:
         failures.append(f"{lname} lead must be written naturally in {lname} script (chars={lead_c}, ratio={lead_r:.2f}).")
-
     if len(lang_pack.get("highlights") or []) < 4:
         failures.append(f"{lname} highlights must have 4 crisp factual points.")
-
     secs = lang_pack.get("sections") or []
     if len(secs) < 3:
         failures.append(f"{lname} pack must have 3 complete sections.")
@@ -1817,7 +1937,6 @@ def run_hard_python_gate_native(lang_pack, lang_code, context_data=None):
         bc, br = script_stats(sec.get("body", ""), rng, ignore_market_terms=True)
         if bc < 90 or br < 0.40:
             failures.append(f"{lname} section #{idx} body is too short or leaked into English (chars={bc}, ratio={br:.2f}).")
-
     faqs = lang_pack.get("faqs") or []
     if len(faqs) < 3:
         failures.append(f"{lname} pack must have 3 FAQs.")
@@ -1825,26 +1944,21 @@ def run_hard_python_gate_native(lang_pack, lang_code, context_data=None):
         fc, fr = script_stats(f"{fq.get('q', '')} {fq.get('a', '')}", rng, ignore_market_terms=True)
         if fc < 16 or fr < 0.35:
             failures.append(f"{lname} FAQ #{idx} must be fully in {lname} script (chars={fc}, ratio={fr:.2f}).")
-
     flat = flatten_pack(lang_pack)
     all_c, all_r = script_stats(flat, rng, ignore_market_terms=True)
     if all_c < 750 or all_r < 0.45:
         failures.append(f"{lname} full report too short or too much English (chars={all_c}, ratio={all_r:.2f}).")
-
     failures.extend(check_cross_script_contamination(flat, lang_code))
     if "**" in flat or "##" in flat:
         failures.append(f"Raw markdown (** or ##) found in {lname} report.")
     banned = [p for p in BANNED_AI_AND_POLICY_PHRASES if p in flat.lower()]
     if banned:
         failures.append(f"Banned AI/policy phrases found in {lname}: {banned}.")
-
     for idx_s, sec in enumerate(secs, 1):
         h_low = str(sec.get("heading") or "").strip().lower()
         if any(bh in h_low for bh in BANNED_TEMPLATE_HEADINGS):
             failures.append(f"{lname} section #{idx_s} uses a generic/robotic heading ('{sec.get('heading')}'). Write a natural human heading.")
-
     failures.extend(verify_intraday_numbers(lang_pack, lang_code, context_data=context_data, seo_title=seo_t, meta_desc=meta_d))
-
     return (100 if not failures else max(0, 100 - len(failures) * 15)), failures
 
 
@@ -1854,7 +1968,7 @@ def step1_draft_english_report(topic_label, context_data, today_str, cutoff_labe
 You are Sachin Patel, an Indian equity analyst and market writer sharing the morning intraday desk briefing directly with retail traders in plain, clear, 100% HUMAN language.
 Write ONE original, natural, human-sounding Intraday Technical & Multi-Segment Pivot Data briefing for {today_str} — NEVER like an AI bot, corporate press release, or textbook summary.
 
-ASSIGNED MORNING DESK ANGLE:
+ASSIGNED MORNING DESK PERSONA & ANGLE:
 {dynamic_angle}
 
 COVERAGE REQUIREMENTS:
@@ -1864,18 +1978,19 @@ COVERAGE REQUIREMENTS:
 4. Active Large Cap, Mid Cap & Small Cap NSE movers.
 
 HOW A REAL HUMAN WRITES (ZERO AI / ZERO ROBOTIC TONE):
-- WRITE LIKE A HUMAN, NOT A BOT: Use plain, everyday words. Mix short 8–12 word sentences with medium 18–22 word sentences. Starting an occasional sentence with "And", "But", or "Still" sounds natural and direct.
+- WRITE LIKE A HUMAN, NOT A BOT: Follow the Assigned Human Persona closely. Use plain, everyday words. Mix short 8–12 word sentences with medium 18–22 word sentences. Starting an occasional sentence with "And", "But", or "Still" sounds natural and direct.
 - ANSWER FIRST, NO FLUFF: Put Nifty 50 and Bank Nifty live spot + central Pivot (PP) right in the first two sentences. Every paragraph must add a fresh detail — ZERO repeating the same numbers again and again.
-- NATURAL HUMAN HEADINGS: Write headings the way a trader actually checks the screen — e.g. "Where Nifty 50 and Bank Nifty Stand Today", "Pre-Open Buying Pockets and Overnight Order Wins", "Active Large, Mid and Small Cap Movers to Track" — NEVER stiff corporate headings like "Intraday Technical Overview".
+- NATURAL HUMAN HEADINGS: Follow the Heading Craft Instruction above so today's headings sound fresh, thoughtful, and distinct from yesterday — NEVER stiff corporate headings like "Intraday Technical Overview" or "Key Takeaways".
 - KILL ALL AI WORDS & CONNECTORS: NEVER use "moreover,", "furthermore,", "additionally,", "notably,", "crucially,", "in essence,", "ultimately,", "delve into", "testament to", "paving the way", "game-changer", "all eyes are on", "market participants tracking the counter", "remains to be seen", "in conclusion", "in summary", "looking ahead,", "operational efficiency", "growth trajectory", "showcasing", "demonstrating", "robust technical setup", "navigate the session".
 - ZERO FAKE ATTRIBUTIONS: NEVER write "Market observers note", "Analysts say", "Experts believe", or "Sources say". Cite only the verified NSE/BSE figures below.
 - GOOGLE TRENDS & LIVE TRADER QUERIES (POLICY-SAFE):
   Current Indian trader search queries: {trends_line}
   Directly answer these real trader questions cleanly inside your sections and 3 FAQs without keyword stuffing or buy/sell tips.
-- STRICT SEBI & NUMERIC ACCURACY:
+- HIGH-CTR GOOGLE DISCOVER TITLE & STRICT SEBI / NUMERIC ACCURACY:
+  • `seo_title`: 48-74 chars, factual Google Discover style starting with Nifty 50, Bank Nifty + exact pivot/movers hook, zero clickbait.
   • Zero buy/sell tips, zero trading verdict, zero price targets, zero guaranteed profit claims, zero markdown (** or ##).
   • Write "a ₹472 crore order" or "a Rs 472 crore order" — NEVER "an Rs".
-  • Match EVERY single number 100% with the verified NSE/BSE data below. Total English words: 480-600 words.
+  • Match EVERY single number 100% with the verified NSE/BSE data below. Total English words: 450-560 words.
   • Write `meta_description` as ONE complete 115-145 character sentence ending cleanly with a period.
 
 VERIFIED LIVE NSE/BSE DATA ({topic_label}):
@@ -1891,9 +2006,9 @@ Return ONLY valid JSON:
     "lead": "55-75 word crisp newsroom lead covering Nifty 50, Bank Nifty, Pre-Open demand, and off-market order stocks.",
     "highlights": ["Fact-rich highlight 1", "Highlight 2", "Highlight 3", "Highlight 4"],
     "sections": [
-      {{"heading": "Natural Human Heading on Nifty 50 & Bank Nifty Levels ({today_str})", "body": "140-175 words in plain, direct 2-3 sentence paragraphs (use \\n\\n between paragraphs)."}},
-      {{"heading": "Natural Human Heading on Pre-Open Buying & Off-Market Order Stocks", "body": "145-180 words in plain, direct 2-3 sentence paragraphs (use \\n\\n between paragraphs)."}},
-      {{"heading": "Natural Human Heading on Active Large, Mid & Small Cap Movers", "body": "140-175 words in plain, direct 2-3 sentence paragraphs (use \\n\\n between paragraphs)."}}
+      {{"heading": "Natural Human Heading 1 matching assigned persona ({today_str})", "body": "135-170 words in plain, direct 2-3 sentence paragraphs (use \\n\\n between paragraphs)."}},
+      {{"heading": "Natural Human Heading 2 on Pre-Open Buying & Off-Market Order Stocks", "body": "140-175 words in plain, direct 2-3 sentence paragraphs (use \\n\\n between paragraphs)."}},
+      {{"heading": "Natural Human Heading 3 on Active Large, Mid & Small Cap Movers", "body": "135-170 words in plain, direct 2-3 sentence paragraphs (use \\n\\n between paragraphs)."}}
     ],
     "faqs": [
       {{"q": "What are the key Nifty 50 and Bank Nifty pivot levels for {today_str}?", "a": "Direct 2-sentence factual answer."}},
@@ -1912,16 +2027,26 @@ Return ONLY valid JSON:
     return None
 
 
-def audit_and_fix_english_report(en_bundle, context_data, py_failures):
-    alerts = "CRITICAL PYTHON GATE ERRORS TO FIX 100%:\n- " + "\n- ".join(py_failures) if py_failures else "Python Gate passed 100/100! Now do a ruthless Chief Editor & Human-Voice audit — kill any subtle AI transitions ('moreover,', 'furthermore,', 'additionally,', 'notably,') or robotic phrasing, verify every number against NSE/BSE data, and keep tone crisp, plain, and SEBI-neutral."
+def audit_and_fix_english_report(en_bundle, context_data, py_failures, dynamic_angle=""):
+    alerts = (
+        "CRITICAL PYTHON GATE ERRORS TO FIX 100%:\n- " + "\n- ".join(py_failures)
+        if py_failures else
+        "Python Gate passed 100/100! Now do a ruthless Chief Editor & Human-Voice audit — kill any subtle AI transitions ('moreover,', 'furthermore,', 'additionally,', 'notably,') or robotic phrasing, verify every number against NSE/BSE data, and keep the assigned human persona intact."
+    )
     prompt = f"""
 You are the Ruthless Chief Editor of 'Market Munafa'. Audit and polish this English Intraday report JSON against the Verified Live NSE/BSE Data.
+
+ASSIGNED HUMAN WRITING STYLE (PRESERVE THIS VOICE & HEADING TONE):
+{dynamic_angle}
+
 {alerts}
+
 CHECKLIST:
 1. 0% NUMERIC ERROR: Every Nifty 50, Bank Nifty, S1, PP, R1, Pre-Open, and stock move figure must match the Verified Data 100%.
 2. 100% HUMAN VOICE: Remove ALL AI connectors ("moreover,", "furthermore,", "additionally,", "notably,", "in conclusion", "looking ahead,", "showcasing", "demonstrating") and fake attributions ("Market observers note", "Analysts say"). Keep crisp 2-3 sentence paragraphs (`\\n\\n` between paragraphs) and plain everyday English.
-3. META & SEBI CHECK: Confirm `meta_description` is a complete 115-146 char sentence (never cut off mid-phrase), never write "an Rs", and keep ZERO buy/sell calls or price targets.
+3. META, DISCOVER & SEBI CHECK: Keep `seo_title` 48-74 chars (Google Discover ready), `meta_description` a complete 115-146 char sentence (never cut off mid-phrase), never write "an Rs", and keep ZERO buy/sell calls or price targets.
 Give `"editor_score": 100` AND `"issues_found": []` ONLY when ZERO errors and ZERO AI-sounding lines remain.
+
 Return ONLY valid JSON containing all keys of the input object PLUS `"editor_score"` (int 0-100) and `"issues_found"` (list).
 
 VERIFIED DATA: {json.dumps(context_data, ensure_ascii=False)}
@@ -1931,45 +2056,49 @@ CURRENT ENGLISH BUNDLE: {json.dumps(en_bundle, ensure_ascii=False)}
     return clean_grammar_typos(enforce_english_digits(raw), lang_hint="en") if raw else None
 
 
-def _get_native_intraday_rules(lang_code):
+def _get_native_intraday_rules(lang_code, style_id="WIRE_DISPATCH"):
+    st_obj = next((s for s in HUMAN_WRITING_STYLES if s["id"] == style_id), HUMAN_WRITING_STYLES[0])
     if lang_code == "gu":
         return (
             "Divya Bhaskar Business / Gujarat Samachar Business (natural everyday Gujarati)",
+            f"- ASSIGNED HUMAN WRITING TONE [{st_obj['id']}]: {st_obj['gu_voice']}\n"
             "- PURE GUJARATI SCRIPT ONLY: ZERO Hindi (`कि`), Urdu/Arabic, Tamil, or Telugu characters.\n"
             "- Write the way a knowledgeable Gujarati trader explains today's market setup to another reader in plain, natural Gujarati — NEVER translate English word-for-word.\n"
-            "- Use natural human headings like `આજે Nifty 50 અને Bank Nifty ના કયા લેવલ મહત્વના છે?`, `પ્રી-ઓપન ડિમાન્ડ અને બજાર પછીના નવા ઓર્ડર`, `આજના સક્રિય Large, Mid અને Small Cap શેર્સ`.\n"
+            f"- Craft 3 fresh, story-specific human headings matching this tone ({st_obj['gu_h2_examples']}) — vary wording every day.\n"
             "- Use everyday terms: `શેરબજારમાં` (NOT `બૌર્સીસ`), `પ્રાજ ઇન્ડસ્ટ્રીઝ`, `સાંજે 4:00 વાગ્યા પછી`, `કરોડ`, `લાખ`. Avoid robotic connectors like `વધુમાં જણાવીએ તો`, `ખાસ નોંધનીય છે કે`, `અંતમાં કહીએ તો`."
         )
     if lang_code == "hi":
         return (
             "Economic Times Hindi / Mint Hindi (natural everyday Hindi)",
+            f"- ASSIGNED HUMAN WRITING TONE [{st_obj['id']}]: {st_obj['hi_voice']}\n"
             "- PURE HINDI DEVANAGARI SCRIPT ONLY: ZERO Gujarati, Urdu/Arabic, Tamil, or Telugu characters.\n"
             "- Write fluent, conversational market Hindi like a real Indian trader-journalist — NEVER translate word-for-word from English.\n"
-            "- Use natural human headings like `आज Nifty 50 और Bank Nifty के कौन से लेवल्स अहम हैं?`, `प्री-ओपन खरीदारी और नए ऑर्डर वाले शेयर`, `आज के सक्रिय Large, Mid और Small Cap शेयर`.\n"
+            f"- Craft 3 fresh, story-specific human headings matching this tone ({st_obj['hi_h2_examples']}) — vary wording every day.\n"
             "- Use `शाम 4:00 बजे IST` (NEVER `दोपहर 4:00 PM`), `ऑर्डर` (NEVER `बाजार आदेश`), `करोड़`, `लाख`. Avoid robotic fillers like `इसके अलावा,`, `यह ध्यान देने योग्य है कि`, `निष्कर्ष के तौर पर`."
         )
     if lang_code == "ta":
         return (
             "Dinamalar Business / Dinamani / Vikatan Business (contemporary spoken-journalism Tamil)",
+            f"- ASSIGNED HUMAN WRITING TONE [{st_obj['id']}]: {st_obj['ta_voice']}\n"
             "- PURE TAMIL SCRIPT ONLY: ZERO Hindi, Gujarati, Telugu, or Urdu/Arabic characters.\n"
             "- Write natural, crisp modern Tamil spoken by Chennai stock-market investors today — avoid archaic bookish Tamil or robotic word-for-word translation.\n"
-            "- Use clear human headings and everyday terms: `பங்குச்சந்தை`, `ஆர்டர்`, `கோடி`, `லட்சம்`, `ஆதரவு (S1)`, `எதிர்ப்பு (R1)`."
+            "- Use clear human headings tailored to today's session and everyday terms: `பங்குச்சந்தை`, `ஆர்டர்`, `கோடி`, `லட்சம்`, `ஆதரவு (S1)`, `எதிர்ப்பு (R1)`."
         )
     return (
         "Eenadu Business / Sakshi Business (contemporary Telugu financial journalism)",
+        f"- ASSIGNED HUMAN WRITING TONE [{st_obj['id']}]: {st_obj['te_voice']}\n"
         "- PURE TELUGU SCRIPT ONLY: ZERO Hindi, Gujarati, Tamil, or Urdu/Arabic characters.\n"
         "- Write crisp, natural modern Telugu used by Hyderabad stock-market readers today — avoid robotic literal translation or bookish phrasing.\n"
-        "- Use clear human headings and everyday terms: `స్టాక్ మార్కెట్`, `ఆర్డర్`, `కోట్లు`, `లక్షలు`, `సపోర్ట్ (S1)`, `రెసిస్టెన్స్ (R1)`."
+        "- Use clear human headings tailored to today's session and everyday terms: `స్టాక్ మార్కెట్`, `ఆర్డర్`, `కోట్లు`, `లక్షలు`, `సపోర్ట్ (S1)`, `రెసిస్టెన్స్ (R1)`."
     )
 
 
-def write_native_intraday_pack(context_data, lang_code, today_str, cutoff_label, dynamic_angle, trending_queries=None):
+def write_native_intraday_pack(context_data, lang_code, today_str, cutoff_label, dynamic_angle, trending_queries=None, style_id="WIRE_DISPATCH"):
     """તાજા લાઈવ NSE/BSE ડેટા પરથી સીધો નેટિવ માનવીય ઇન્ટ્રાડે રિપોર્ટ લખે છે (કોઈ જૂના ડ્રાફ્ટ પર આધાર રાખતો નથી)."""
     lname = LANG_UI[lang_code]["name"]
-    style, rules = _get_native_intraday_rules(lang_code)
+    style, rules = _get_native_intraday_rules(lang_code, style_id=style_id)
     trends_line = ", ".join(trending_queries or []) or "Nifty 50 levels today, Bank Nifty pivot levels, NSE pre-open stocks, stocks to watch today"
     extra_tg = ',\n  "gujarati_telegram_note": "2 crisp neutral Gujarati sentences summarizing Nifty 50, Bank Nifty, Pre-Open buying & order stocks"' if lang_code == "gu" else ""
-
     prompt = f"""
 You are a veteran native {lname} stock-market journalist writing in the authentic human style of {style}.
 Write ONE original, 100% fluent, human-written {lname} Intraday Technical & Multi-Segment Pivot briefing for {today_str} directly from the FRESH LIVE NSE/BSE DATA below.
@@ -1993,14 +2122,14 @@ FRESH LIVE NSE/BSE DATA ({today_str}):
 Return ONLY valid JSON:
 {{
   "pack": {{
-    "seo_title": "Crisp high-CTR {lname} Google News headline (35-88 chars) with Nifty 50 & Bank Nifty for {today_str}",
+    "seo_title": "Crisp high-CTR {lname} Google Discover/News headline (35-88 chars) with Nifty 50 & Bank Nifty for {today_str}",
     "meta_description": "Complete 95-148 char {lname} meta description sentence for Google Search",
     "lead": "Natural {lname} news lead with exact Nifty 50 & Bank Nifty live levels and pivots",
     "highlights": ["H1", "H2", "H3", "H4"],
     "sections": [
-      {{"heading": "Natural {lname} Heading 1 on Nifty 50 & Bank Nifty Levels", "body": "140-175 words crisp section (use \\n\\n between paragraphs)"}},
-      {{"heading": "Natural {lname} Heading 2 on Pre-Open Demand & Off-Market Orders", "body": "145-180 words crisp section (use \\n\\n between paragraphs)"}},
-      {{"heading": "Natural {lname} Heading 3 on Active Large, Mid & Small Cap Movers", "body": "140-175 words crisp section (use \\n\\n between paragraphs)"}}
+      {{"heading": "Natural {lname} Heading 1 matching assigned tone on Nifty 50 & Bank Nifty Levels", "body": "135-170 words crisp section (use \\n\\n between paragraphs)"}},
+      {{"heading": "Natural {lname} Heading 2 on Pre-Open Demand & Off-Market Orders", "body": "140-175 words crisp section (use \\n\\n between paragraphs)"}},
+      {{"heading": "Natural {lname} Heading 3 on Active Large, Mid & Small Cap Movers", "body": "135-170 words crisp section (use \\n\\n between paragraphs)"}}
     ],
     "faqs": [
       {{"q": "Natural {lname} Q1 about Nifty 50 & Bank Nifty pivot levels?", "a": "A1"}},
@@ -2019,11 +2148,14 @@ Return ONLY valid JSON:
     return None
 
 
-def audit_and_fix_native_pack(pack_obj, lang_code, context_data, py_failures):
+def audit_and_fix_native_pack(pack_obj, lang_code, context_data, py_failures, style_id="WIRE_DISPATCH"):
     lname = LANG_UI[lang_code]["name"]
-    style, rules = _get_native_intraday_rules(lang_code)
-    alerts = "CRITICAL ERRORS TO FIX 100%:\n- " + "\n- ".join(py_failures) if py_failures else f"Python Gate passed 100/100! Now do a ruthless native {lname} Chief Editor check ({style}) — eliminate any machine-translated feel, grammar slips, or mixed scripts."
-
+    style, rules = _get_native_intraday_rules(lang_code, style_id=style_id)
+    alerts = (
+        "CRITICAL ERRORS TO FIX 100%:\n- " + "\n- ".join(py_failures)
+        if py_failures else
+        f"Python Gate passed 100/100! Now do a ruthless native {lname} Chief Editor check ({style}) — eliminate any machine-translated feel, grammar slips, or mixed scripts while preserving the assigned human tone."
+    )
     prompt = f"""
 You are the Ruthless Native {lname} Chief Editor of 'Market Munafa'.
 Audit and polish this {lname} Intraday report JSON so it reads 100% HUMAN-WRITTEN and matches every exact number in the FRESH LIVE NSE/BSE DATA.
@@ -2031,11 +2163,11 @@ Audit and polish this {lname} Intraday report JSON so it reads 100% HUMAN-WRITTE
 {rules}
 - STRICT PURE SCRIPT CHECK: Remove EVERY stray character from any other script (including Kannada, Malayalam, Bengali, Hindi/Gujarati cross-leaks, CJK, Cyrillic, or Arabic/Urdu).
 - Give `"editor_score": 100` AND `"issues_found": []` ONLY when ZERO errors and ZERO unnatural lines remain.
+
 Return ONLY valid JSON containing all keys of `pack` PLUS `"editor_score"` (int 0-100) and `"issues_found"` (list).
 
 FRESH LIVE NSE/BSE DATA:
 {json.dumps(context_data, ensure_ascii=False)}
-
 CURRENT {lname.upper()} PACK:
 {json.dumps(pack_obj, ensure_ascii=False)}
 """
@@ -2043,19 +2175,19 @@ CURRENT {lname.upper()} PACK:
     return clean_grammar_typos(enforce_english_digits(raw), lang_hint=lang_code) if raw else None
 
 
-def generate_and_verify_single_language(lc, topic_label, context_data, today_str, cutoff_label, dynamic_angle, trending_queries=None):
+def generate_and_verify_single_language(lc, topic_label, context_data, today_str, cutoff_label, dynamic_angle, trending_queries=None, style_id="WIRE_DISPATCH"):
     """
     એક જ ભાષા માટે તાજા લાઈવ NSE/BSE ડેટા પરથી 200/200 વેરિફાઇડ આર્ટિકલ બનાવે છે.
     """
     if lc == "en":
-        log.info("✍️ [EN] Drafting fresh human-first English Intraday report from live NSE/BSE data...")
+        log.info("✍️ [EN] Drafting fresh human-first English Intraday report [%s] from live NSE/BSE data...", style_id)
         en_bundle = step1_draft_english_report(topic_label, context_data, today_str, cutoff_label, dynamic_angle, trending_queries=trending_queries)
         if not en_bundle or not en_bundle.get("en_pack"):
             return None
         time.sleep(1.2)
         for rnd in range(1, MAX_AUDIT_FIX_ROUNDS + 1):
             _, pre_fails = run_hard_python_gate_en(en_bundle, context_data=context_data)
-            audited = audit_and_fix_english_report(en_bundle, context_data, pre_fails)
+            audited = audit_and_fix_english_report(en_bundle, context_data, pre_fails, dynamic_angle=dynamic_angle)
             if not audited:
                 time.sleep(2)
                 continue
@@ -2086,8 +2218,8 @@ def generate_and_verify_single_language(lc, topic_label, context_data, today_str
         return None
 
     lname = LANG_UI[lc]["name"]
-    log.info("✍️ [%s] Writing fresh native %s Intraday report from live NSE/BSE data...", lc.upper(), lname)
-    res = write_native_intraday_pack(context_data, lc, today_str, cutoff_label, dynamic_angle, trending_queries=trending_queries)
+    log.info("✍️ [%s] Writing fresh native %s Intraday report [%s] from live NSE/BSE data...", lc.upper(), lname, style_id)
+    res = write_native_intraday_pack(context_data, lc, today_str, cutoff_label, dynamic_angle, trending_queries=trending_queries, style_id=style_id)
     if not res or not res.get("pack"):
         log.warning("❌ [%s] Draft generation failed after 3 attempts.", lc.upper())
         return None
@@ -2096,7 +2228,7 @@ def generate_and_verify_single_language(lc, topic_label, context_data, today_str
     time.sleep(1.2)
     for rnd in range(1, MAX_AUDIT_FIX_ROUNDS + 1):
         _, pre_fails = run_hard_python_gate_native(cur_pack, lc, context_data=context_data)
-        audited = audit_and_fix_native_pack(cur_pack, lc, context_data, pre_fails)
+        audited = audit_and_fix_native_pack(cur_pack, lc, context_data, pre_fails, style_id=style_id)
         if not audited:
             time.sleep(2)
             continue
@@ -2123,7 +2255,7 @@ def generate_and_verify_single_language(lc, topic_label, context_data, today_str
 
 
 # ==========================================
-# 8. LOCALIZED STANDALONE HTML BUILDERS (5 LANGUAGES)
+# 8. LOCALIZED STANDALONE HTML BUILDERS (5 LANGUAGES x 5 HUMAN LAYOUTS)
 # ==========================================
 def build_localized_category_table_html(cat_title, cat_desc, stocks_list, th_cols):
     if not stocks_list:
@@ -2168,7 +2300,6 @@ def build_localized_category_table_html(cat_title, cat_desc, stocks_list, th_col
 
 def build_localized_middle_data_html(lang_code, index_pulse, preopen_buying, after_hours_orders, categorized, upcoming_today, today_str, cutoff_label, is_monday):
     ui = LANG_UI[lang_code]
-
     idx_rows = "".join(
         f"<tr style='border-bottom:1px solid #e2e8f0;'><td style='padding:9px 6px;font-weight:700;color:#0f172a;'>{html.escape(ip['name'])}</td>"
         f"<td style='padding:9px 6px;text-align:right;font-weight:600;'>{html.escape(ip['level'])}</td>"
@@ -2226,7 +2357,6 @@ def build_localized_middle_data_html(lang_code, index_pulse, preopen_buying, aft
         ord_li = "".join(ord_items)
         base_hdr = ui["ord_mon"] if is_monday else ui["ord_day"]
         count_badge = f"<span style='display:inline-block; background:#fff7ed; color:#c2410c; border:1px solid #fdba74; font-size:12px; font-weight:700; padding:2px 9px; border-radius:999px; margin-left:6px; vertical-align:middle;'>{total_orders}</span>"
-
         if total_orders > 4:
             list_container = f"""
             <div style="font-size:12px; color:#64748b; font-weight:600; margin-bottom:6px;">&#8597; {html.escape(ui['scroll_hint'].format(n=total_orders))}</div>
@@ -2236,7 +2366,6 @@ def build_localized_middle_data_html(lang_code, index_pulse, preopen_buying, aft
             """
         else:
             list_container = f"<ul style='margin:0; padding-left:20px; font-size:14.5px; line-height:1.7;'>{ord_li}</ul>"
-
         orders_block = f"""
         <div style="background:#f8fafc; border:1px solid #cbd5e1; border-left:4px solid #ea580c; border-radius:10px; padding:15px 18px; margin-bottom:22px;">
           <h2 style="margin:0 0 6px 0; font-size:18px; color:#0f172a;">{html.escape(base_hdr)} ({html.escape(cutoff_label)}) {count_badge}</h2>
@@ -2251,11 +2380,11 @@ def build_localized_middle_data_html(lang_code, index_pulse, preopen_buying, aft
         + build_localized_category_table_html(ui["mc_title"], ui["mc_desc"], categorized["mid_cap"][:5], ths)
         + build_localized_category_table_html(ui["sc_title"], ui["sc_desc"], categorized["small_cap"][:5], ths)
     )
+
     cal_inner = (
         f"<p style='font-size:14.5px; color:#334155;'>{ui['cal_count'].format(n=len(upcoming_today))}</p>"
         f"<ol style='column-count:2; column-gap:16px; font-size:13.5px; line-height:1.7;'>{''.join(f'<li>{html.escape(c)}</li>' for c in upcoming_today[:24])}</ol>"
     ) if upcoming_today else f"<p style='font-size:14.5px; color:#334155;'>{html.escape(ui['cal_empty'])}</p>"
-
     cal_block = f"""
     <div style="background:#ffffff; border:1px solid #cbd5e1; border-radius:10px; padding:15px; margin-bottom:22px;">
       <h2 style="margin:0 0 10px 0; font-size:18px; color:#0f172a; border-left:4px solid #0f766e; padding-left:10px;">{html.escape(ui['cal_title'])} ({html.escape(today_str)})</h2>
@@ -2263,7 +2392,6 @@ def build_localized_middle_data_html(lang_code, index_pulse, preopen_buying, aft
       <p style="margin:10px 0 0 0;"><a href="{BSE_FORTH_RESULTS_URL}" target="_blank" rel="nofollow noopener" style="color:#1d4ed8; font-weight:700; text-decoration:none;">{html.escape(ui['cal_link'])}</a></p>
     </div>
     """
-
     return idx_block + preopen_block + orders_block + seg_block + cal_block
 
 
@@ -2277,7 +2405,7 @@ def _paragraphs_html(body_text):
     )
 
 
-def build_single_lang_intraday_html(lang_code, pack, middle_data_html, chart_url, related_posts, today_str, ist_now, available_langs=None):
+def build_single_lang_intraday_html(lang_code, pack, middle_data_html, chart_url, related_posts, today_str, ist_now, available_langs=None, style_id="WIRE_DISPATCH"):
     ui = LANG_UI[lang_code]
     iso_date = ist_now.isoformat(timespec="seconds")
     display_time = ist_now.strftime("%B %d, %Y, %I:%M %p IST")
@@ -2322,8 +2450,48 @@ def build_single_lang_intraday_html(lang_code, pack, middle_data_html, chart_url
         }})();
       </script>"""
 
-    high_li = "".join(f"<li style='margin-bottom:8px; color:#1e293b; line-height:1.7;'>{html.escape(str(k))}</li>" for k in (pack.get("highlights") or []) if k)
+    # 5 અલગ-અલગ સ્ટાઇલ પ્રમાણે બોક્સના મથાળા અને FAQ હેડિંગ (જેથી રોજ એક જ ટેમ્પલેટ ન લાગે)
+    style_labels = {
+        "WIRE_DISPATCH": {
+            "en": ("Morning Brief", "Opening Session Highlights", "Frequently Asked Questions"),
+            "gu": ("સવારનો સાર", "આજના સેશનના મુખ્ય મુદ્દા", "વારંવાર પૂછાતા પ્રશ્નો (FAQs)"),
+            "hi": ("मॉर्निंग ब्रीफ", "आज के सत्र की मुख्य बातें", "अक्सर पूछे जाने वाले सवाल (FAQs)"),
+            "ta": ("காலை சுருக்கம்", "இன்றைய அமர்வின் முக்கிய அம்சங்கள்", "அடிக்கடி கேட்கப்படும் கேள்விகள் (FAQs)"),
+            "te": ("మార్నింగ్ బ్రీఫ్", "నేటి సెషన్ ముఖ్యాంశాలు", "తరచుగా అడిగే ప్రశ్నలు (FAQs)"),
+        },
+        "TRADER_NOTEBOOK": {
+            "en": ("Desk Trader Note", "Key Levels & Movers on Radar", "Common Trader Questions Today"),
+            "gu": ("ટ્રેડર ડેસ્ક નોટ", "રડાર પરના મુખ્ય લેવલ અને શેર્સ", "આજના સેશન અંગે સામાન્ય પ્રશ્નો"),
+            "hi": ("ट्रेडर डेस्क नोट", "रडार पर प्रमुख लेवल्स और शेयर", "आज के सत्र से जुड़े आम सवाल"),
+            "ta": ("டிரேடர் குறிப்பு", "கவனத்தில் உள்ள முக்கிய நிலைகள்", "இன்றைய பொதுவான கேள்விகள்"),
+            "te": ("ట్రేడర్ డెస్క్ నోట్", "రాడార్‌లో ఉన్న ముఖ్య స్థాయిలు", "నేటి సెషన్‌పై సాధారణ ప్రశ్నలు"),
+        },
+        "QA_EXPLAINER": {
+            "en": ("At a Glance", "What Traders Should Check First", "Quick Morning Q&A"),
+            "gu": ("એક નજરમાં", "ટ્રેડર્સે પહેલા શું જોવું જોઈએ?", "ટૂંકા સવાલ-જવાબ (Quick Q&A)"),
+            "hi": ("एक नजर में", "ट्रेडर्स को सबसे पहले क्या देखना चाहिए?", "फटाफट सवाल-जवाब (Quick Q&A)"),
+            "ta": ("ஒரு பார்வையில்", "முதலில் பார்க்க வேண்டியவை", "சுருக்கமான கேள்வி-பதில்"),
+            "te": ("ఒక చూపులో", "ట్రేడర్లు ముందుగా చూడాల్సినవి", "త్వరిత ప్రశ్నలు-సమాధానాలు"),
+        },
+        "SECTOR_PULSE": {
+            "en": ("Session Pulse", "Breadth & Order Watchlist", "Session Q&A & Pivot Queries"),
+            "gu": ("માર્કેટ પલ્સ", "બ્રેડ્થ અને ઓર્ડર વોચલિસ્ટ", "પિવોટ અને બજાર અંગેના પ્રશ્નો"),
+            "hi": ("मार्केट पल्स", "ब्रेथ और ऑर्डर वॉचलिस्ट", "पिवट और बाजार से जुड़े सवाल"),
+            "ta": ("சந்தை நாடி", "பிரிவுகள் & ஆர்டர் பட்டியல்", "பிவோட் & சந்தை கேள்விகள்"),
+            "te": ("మార్కెట్ పల్స్", "బ్రెడ్త్ & ఆర్డర్ వాచ్‌లిస్ట్", "పివోట్ & మార్కెట్ ప్రశ్నలు"),
+        },
+        "COMPACT_BULLETIN": {
+            "en": ("Market Bulletin", "9:15 AM Checkpoints", "Quick Answers for Today's Open"),
+            "gu": ("માર્કેટ બુલેટિન", "9:15 AM ના મુખ્ય ચેકપોઇન્ટ્સ", "આજના ઓપનિંગ માટે ઝડપી જવાબો"),
+            "hi": ("मार्केट बुलेटिन", "9:15 AM के मुख्य चेकपॉइंट्स", "आज के ओपन के लिए फटाफट जवाब"),
+            "ta": ("சந்தை செய்தி", "காலை 9:15 முக்கிய குறிப்புகள்", "இன்றைய விரைவான பதில்கள்"),
+            "te": ("మార్కెట్ బులెటిన్", "9:15 AM ముఖ్య అంశాలు", "నేటి త్వరిత సమాధానాలు"),
+        },
+    }
+    st_key = style_id if style_id in style_labels else "WIRE_DISPATCH"
+    sum_lbl_dyn, hi_lbl_dyn, faq_lbl_dyn = style_labels[st_key].get(lang_code, style_labels[st_key]["en"])
 
+    high_li = "".join(f"<li style='margin-bottom:8px; color:#1e293b; line-height:1.7;'>{html.escape(str(k))}</li>" for k in (pack.get("highlights") or []) if k)
     sec_html = "".join(
         f"<h2 style='font-size:19px; font-weight:800; color:#0f172a; margin:24px 0 10px 0; border-left:4px solid #1d4ed8; padding-left:10px; line-height:1.4;'>{html.escape(str(s.get('heading', '')))}</h2>"
         f"{_paragraphs_html(s.get('body', ''))}"
@@ -2344,12 +2512,71 @@ def build_single_lang_intraday_html(lang_code, pack, middle_data_html, chart_url
             )
             faq_schema_list.append({"@type": "Question", "name": clean_md(q_clean), "acceptedAnswer": {"@type": "Answer", "text": clean_md(a_raw)}})
 
+    lead_box_html = f"""
+      <p style="font-size: 16px; line-height: 1.85; color: #0f172a; background: #f8fafc; padding: 15px 18px; border-radius: 8px; border: 1px solid #e2e8f0; border-left: 4px solid #1d4ed8; margin-bottom: 18px;">
+        <strong>{html.escape(sum_lbl_dyn)}:</strong> {html.escape(str(pack.get('lead', '')))}
+      </p>"""
+
+    highlights_box_html = f"""
+      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-left: 4px solid #0f766e; border-radius: 8px; padding: 15px 18px; margin-bottom: 20px;">
+        <h2 style="margin: 0 0 10px 0; font-size: 18px; font-weight: 800; color: #0f172a;">{html.escape(hi_lbl_dyn)}</h2>
+        <ul style="margin: 0; padding-left: 20px; font-size: 15px;">{high_li}</ul>
+      </div>"""
+
     chart_block = f"""
         <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; margin: 18px 0 22px 0; text-align: center;">
           <h3 style="margin: 0 0 10px 0; font-size: 16.5px; color: #0f172a;">{html.escape(ui['chart_lbl'])} ({html.escape(today_str)})</h3>
           <img src="{chart_url}" alt="{html.escape(ui['chart_lbl'], quote=True)} ({html.escape(today_str, quote=True)})" width="720" height="360" loading="lazy" style="max-width: 100%; height: auto; border-radius: 8px;" />
         </div>
     """ if chart_url else ""
+
+    faq_block_html = f"""
+      <div style="margin: 24px 0;">
+        <h2 style="font-size: 19px; font-weight: 800; color: #0f172a; margin-bottom: 12px; border-left:4px solid #0f766e; padding-left:10px;">{html.escape(faq_lbl_dyn)}</h2>
+        {faq_cards}
+      </div>""" if faq_cards else ""
+
+    # 5 અલગ-અલગ પેજ લેઆઉટ ક્રમ (FAQPage JSON-LD સાથે સુસંગતતા માટે બધી 5 સ્ટાઇલમાં FAQ વિભાગ સ્પષ્ટ દેખાશે)
+    if st_key == "WIRE_DISPATCH":
+        main_sections_html = f"""
+      {lead_box_html}
+      {sec_html}
+      {highlights_box_html}
+      {chart_block}
+      {middle_data_html}
+      {faq_block_html}"""
+    elif st_key == "TRADER_NOTEBOOK":
+        main_sections_html = f"""
+      {lead_box_html}
+      {chart_block}
+      {middle_data_html}
+      {sec_html}
+      {highlights_box_html}
+      {faq_block_html}"""
+    elif st_key == "QA_EXPLAINER":
+        main_sections_html = f"""
+      {highlights_box_html}
+      {sec_html}
+      {faq_block_html}
+      {chart_block}
+      {middle_data_html}"""
+    elif st_key == "SECTOR_PULSE":
+        main_sections_html = f"""
+      {lead_box_html}
+      {sec_html}
+      {chart_block}
+      {highlights_box_html}
+      {middle_data_html}
+      {faq_block_html}"""
+    else:
+        # COMPACT_BULLETIN
+        main_sections_html = f"""
+      {lead_box_html}
+      {highlights_box_html}
+      {chart_block}
+      {middle_data_html}
+      {sec_html}
+      {faq_block_html}"""
 
     rel_items = []
     for rp in (related_posts or [])[:3]:
@@ -2372,7 +2599,21 @@ def build_single_lang_intraday_html(lang_code, pack, middle_data_html, chart_url
             "articleSection": "Indian Stock Market",
             "inLanguage": ui["in_lang"],
             "isAccessibleForFree": True,
-            "image": [hero_placeholder],
+            "mainEntityOfPage": {
+                "@type": "WebPage",
+                "@id": f"__MM_URL_{lang_code.upper()}__",
+            },
+            "url": f"__MM_URL_{lang_code.upper()}__",
+            "image": [
+                {
+                    "@type": "ImageObject",
+                    "url": hero_placeholder,
+                    "width": 1280,
+                    "height": 720,
+                    "representativeOfPage": True,
+                },
+                hero_placeholder,
+            ],
             "datePublished": iso_date,
             "dateModified": iso_date,
             "author": {"@type": "Person", "name": AUTHOR_NAME, "url": f"{SITE_BASE_URL}/about", "jobTitle": "Founder & Financial Editor, Market Munafa"},
@@ -2383,7 +2624,7 @@ def build_single_lang_intraday_html(lang_code, pack, middle_data_html, chart_url
 
     full_html = f"""
     <script type="application/ld+json">{schema_json}</script>
-    <article id="mm-post-{uid}" style="font-family: {ui['font_css']}; max-width: 820px; margin: 0 auto; color: #1e293b; line-height: 1.85; box-sizing: border-box;">
+    <article id="mm-post-{uid}" data-writing-style="{html.escape(st_key)}" style="font-family: {ui['font_css']}; max-width: 820px; margin: 0 auto; color: #1e293b; line-height: 1.85; box-sizing: border-box;">
       <style>
         #mm-post-{uid} .mm-orders-scroll::-webkit-scrollbar {{ width: 6px; }}
         #mm-post-{uid} .mm-orders-scroll::-webkit-scrollbar-track {{ background: #f1f5f9; border-radius: 6px; }}
@@ -2399,20 +2640,7 @@ def build_single_lang_intraday_html(lang_code, pack, middle_data_html, chart_url
       <nav class="mm-langbar" aria-label="Language Switcher" style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:center; background:#f8fafc; padding:12px 14px; border-radius:10px; border:1px solid #e2e8f0; margin-bottom:18px;">
         {"".join(lang_links)}
       </nav>{pending_notice_html}
-      <p style="font-size: 16px; line-height: 1.85; color: #0f172a; background: #f8fafc; padding: 15px 18px; border-radius: 8px; border: 1px solid #e2e8f0; border-left: 4px solid #1d4ed8; margin-bottom: 18px;">
-        <strong>{html.escape(ui['summary_lbl'])}:</strong> {html.escape(str(pack.get('lead', '')))}
-      </p>
-      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-left: 4px solid #0f766e; border-radius: 8px; padding: 15px 18px; margin-bottom: 20px;">
-        <h2 style="margin: 0 0 10px 0; font-size: 18px; font-weight: 800; color: #0f172a;">{html.escape(ui['highlights_lbl'])}</h2>
-        <ul style="margin: 0; padding-left: 20px; font-size: 15px;">{high_li}</ul>
-      </div>
-      {chart_block}
-      {middle_data_html}
-      {sec_html}
-      <div style="margin: 24px 0;">
-        <h2 style="font-size: 19px; font-weight: 800; color: #0f172a; margin-bottom: 12px; border-left:4px solid #0f766e; padding-left:10px;">{html.escape(ui['faq_lbl'])}</h2>
-        {faq_cards}
-      </div>
+      {main_sections_html}
       <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 15px 18px; margin: 22px 0; font-size: 14.5px; color: #0f172a;">
         <strong>{html.escape(ui['also_read'])}</strong>
         <ul style="margin: 8px 0 0 0; padding-left: 20px; line-height: 1.75;">
@@ -2519,6 +2747,7 @@ def _publish_passed_languages_now(
     thumb_headline,
     thumb_badge,
     overview_key,
+    style_cfg=None,
 ):
     """
     જે ભાષાઓ આ રનમાં 200/200 પાસ થઈ છે તેને અગાઉ પબ્લિશ થયેલી ભાષાઓ સાથે જોડીને
@@ -2526,10 +2755,8 @@ def _publish_passed_languages_now(
     """
     if not newly_passed_pages:
         return False
-
     merged_pages = dict(pub_state.get("published_pages") or {})
     merged_pages.update(newly_passed_pages)
-
     if "en" not in merged_pages:
         log.warning("⚠️ English (EN) primary page not yet passed/published — cannot publish native-only pages without EN root URL.")
         return False
@@ -2537,6 +2764,8 @@ def _publish_passed_languages_now(
     ready_langs = [lc for lc in ACTIVE_LANGS if lc in merged_pages]
     en_title = str(merged_pages["en"]["pack"]["seo_title"]).strip()
     custom_slug = pub_state.get("slug") or _make_today_intraday_slug(en_title, today_key_date)
+    active_style_id = (style_cfg or {}).get("id") or pub_state.get("writing_style") or "WIRE_DISPATCH"
+    theme_idx = (style_cfg or {}).get("theme_idx", get_total_posted_count())
 
     # પ્રથમ વખત પબ્લિશ થાય ત્યારે જ થમ્બનેલ બનાવો; પછીના રનમાં એ જ થમ્બનેલ રીયુઝ કરો
     existing_thumb_url = str(pub_state.get("thumb_url") or "").strip()
@@ -2550,7 +2779,7 @@ def _publish_passed_languages_now(
             thumb_badge or "INTRADAY PIVOTS",
             nifty_sub,
             slug_id,
-            get_total_posted_count(),
+            theme_idx,
         )
 
     lang_payloads = {}
@@ -2571,6 +2800,7 @@ def _publish_passed_languages_now(
             pg.get("today_str", today_str),
             pg_dt,
             available_langs=ready_langs,
+            style_id=active_style_id,
         )
         lang_payloads[lc] = {
             "title": str(pg["pack"]["seo_title"]).strip()[:115],
@@ -2606,6 +2836,7 @@ def _publish_passed_languages_now(
     # પબ્લિશ થયેલી દરેક ભાષાને સ્ટેટ અને SQLite માં સેવ કરો જેથી આગળના રનમાં સ્કિપ થાય
     pub_state["slug"] = custom_slug
     pub_state["thumb_url"] = final_thumb
+    pub_state["writing_style"] = active_style_id
     pub_state["published_langs"] = ready_langs
     pub_state["published_pages"] = merged_pages
     for lc in newly_passed_pages:
@@ -2616,7 +2847,6 @@ def _publish_passed_languages_now(
             lang_payloads[lc]["title"],
             all_urls.get(lc, live_url),
         )
-
     if all(lc in ready_langs for lc in ACTIVE_LANGS):
         save_key_in_db(overview_key, en_title, live_url)
 
@@ -2655,7 +2885,6 @@ def run_intraday_bot():
     # 1. આજે કઈ-કઈ ભાષાઓ ખરેખર પબ્લિશ થઈ ચૂકી છે તે સ્ટેટ + DB + વેબસાઈટ પરથી ચેક કરો
     pub_state = load_published_state(today_key_date)
     db_pub_langs = get_published_langs_in_db(today_key_date)
-
     posts_fetch_limit = 250 if is_monday else 100
     recent_posts = fetch_existing_posts(limit=posts_fetch_limit)
     site_today_post = _find_todays_intraday_post_on_site(recent_posts, today_key_date)
@@ -2666,6 +2895,8 @@ def run_intraday_bot():
             pub_state["slug"] = str(site_today_post["slug"]).strip()
         if not pub_state.get("thumb_url") and (site_today_post.get("thumb") or site_today_post.get("thumbnail")):
             pub_state["thumb_url"] = str(site_today_post.get("thumb") or site_today_post.get("thumbnail")).strip()
+        if not pub_state.get("writing_style") and site_today_post.get("writing_style"):
+            pub_state["writing_style"] = str(site_today_post["writing_style"]).strip()
         site_langs = site_today_post.get("langs")
         if isinstance(site_langs, dict):
             published_set.update(k for k in site_langs.keys() if k in ACTIVE_LANGS)
@@ -2682,11 +2913,9 @@ def run_intraday_bot():
         ", ".join(lc.upper() for lc in ACTIVE_LANGS if lc in published_set) or "None",
         ", ".join(lc.upper() for lc in pending_langs) or "None",
     )
-
     if not pending_langs:
         log.info("✅ આજની (%s) બધી %d ભાષાઓ પહેલેથી પબ્લિશ થઈ ચૂકી છે — સ્કિપ કર્યું.", today_str, len(ACTIVE_LANGS))
         return
-
     if not GEMINI_LIMITER.can_call(2):
         log.warning("🛑 Daily Gemini limit too low (%d left) to generate even 1 language.", GEMINI_LIMITER.remaining_today())
         return
@@ -2701,7 +2930,18 @@ def run_intraday_bot():
     announcements = get_official_bse_announcements()
     upcoming_today = get_official_bse_results_calendar()
 
-    dynamic_angle = build_dynamic_intraday_angle(index_pulse, preopen_buying, after_hours_orders, is_monday)
+    saved_style_id = str(pub_state.get("writing_style") or "").strip()
+    style_cfg = (
+        next((s for s in HUMAN_WRITING_STYLES if s["id"] == saved_style_id), None)
+        or select_human_writing_style(today_key_date=today_key_date, recent_posts=recent_posts)
+    )
+    pub_state["writing_style"] = style_cfg["id"]
+    log.info("🎨 Selected Today's Human Writing & Layout Style: %s (%s)", style_cfg["id"], style_cfg["name"])
+
+    dynamic_angle = build_dynamic_intraday_angle(
+        index_pulse, preopen_buying, after_hours_orders, is_monday,
+        style_cfg=style_cfg, today_str=today_str,
+    )
     trending_queries = fetch_live_intraday_trending_queries()
     if trending_queries:
         log.info("📈 Google Trends / Search Queries recovered (%d): %s", len(trending_queries), ", ".join(trending_queries[:4]))
@@ -2722,7 +2962,6 @@ def run_intraday_bot():
         "bse_results_today_count": len(upcoming_today),
         "official_bse_filings": announcements[:5],
     }
-
     movers_chart = generate_intraday_movers_chart(categorized, today_str)
     labels = [lb for lb in (["INTRADAY", "MARKET NEWS"] + (["STOCKS RESULT"] if upcoming_today else [])) if lb in APPROVED_LABELS][:3]
 
@@ -2731,21 +2970,17 @@ def run_intraday_bot():
     published_any_this_run = False
     thumb_headline = "KEY INTRADAY PIVOT LEVELS"
     thumb_badge = "INTRADAY PIVOTS"
-
     for lc in ACTIVE_LANGS:
         if lc not in pending_langs:
             log.info("⏭️ [%s] Already published today — skipping (0 API calls)!", lc.upper())
             continue
-
         # જો EN હજી સુધી પબ્લિશ ન થયું હોય અને EN સિવાયની ભાષા આવે, તો પહેલા EN લાઈવ થવું જરૂરી છે
         if lc != "en" and "en" not in (pub_state.get("published_pages") or {}):
             log.warning("⚠️ Skipping [%s] until English (EN) primary post is live.", lc.upper())
             break
-
         if not GEMINI_LIMITER.can_call(2):
             log.warning("🛑 Daily Gemini quota (%d left) insufficient for [%s]. Stopping cleanly.", GEMINI_LIMITER.remaining_today(), lc.upper())
             break
-
         res = None
         max_fresh_tries = 2 if lc == "en" else 1
         for fresh_try in range(1, max_fresh_tries + 1):
@@ -2758,6 +2993,7 @@ def run_intraday_bot():
                     cutoff_label,
                     dynamic_angle,
                     trending_queries=trending_queries,
+                    style_id=style_cfg["id"],
                 )
             except DailyGeminiQuotaExhausted as qe:
                 log.warning("🛑 %s — stopping cleanly (already published languages remain live).", qe)
@@ -2769,11 +3005,9 @@ def run_intraday_bot():
                 break
             if fresh_try < max_fresh_tries and GEMINI_LIMITER.can_call(2):
                 log.info("🔄 [%s] Retrying with a fresh draft (%d/%d)...", lc.upper(), fresh_try + 1, max_fresh_tries)
-
         if not res or not res.get("pack"):
             log.warning("⚠️ [%s] Did not pass 200/200 in this run — switcher will show pending message; continuing to next language!", lc.upper())
             continue
-
         if lc == "en":
             thumb_headline = res.get("thumb_headline") or thumb_headline
             thumb_badge = res.get("thumb_badge") or thumb_badge
@@ -2807,6 +3041,7 @@ def run_intraday_bot():
             thumb_headline=thumb_headline,
             thumb_badge=thumb_badge,
             overview_key=overview_key,
+            style_cfg=style_cfg,
         )
         if ok:
             published_any_this_run = True
