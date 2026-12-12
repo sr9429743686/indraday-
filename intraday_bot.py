@@ -916,17 +916,13 @@ def build_dynamic_intraday_angle(index_pulse, preopen_buying, after_hours_orders
 # ==========================================
 def create_local_unique_thumbnail(main_label, thumb_headline, badge_text, sub_info, slug_id, theme_index=0):
     clean_badge = str(badge_text or "INTRADAY PIVOTS").strip()
-    sub_parts = []
-    if thumb_headline:
-        sub_parts.append(str(thumb_headline).strip())
-    if sub_info:
-        sub_parts.append(str(sub_info).strip())
-    sub_combined = "  |  ".join(sub_parts)
+    # Keep live Nifty S1/R1 levels intact (never truncated at 68 chars!)
+    sub_clean = str(sub_info or thumb_headline or "NIFTY & BANK NIFTY PIVOT LEVELS").strip().replace("•", "|")
     return create_editorial_news_thumbnail(
         company_name=main_label or "Nifty 50 & Bank Nifty",
-        headline=f"{main_label} {thumb_headline} {sub_info}".strip(),
+        headline=f"{main_label} {thumb_headline} {sub_clean}".strip(),
         badge_text=clean_badge,
-        sub_info=sub_combined,
+        sub_info=sub_clean,
         slug_id=f"intra_{slug_id}",
         exchange="NSE/BSE",
     )
@@ -2576,7 +2572,7 @@ def _publish_passed_languages_now(
     local_thumb_path = None
     if not existing_thumb_url:
         slug_id = hashlib.md5(f"{today_key_date}|{custom_slug}".encode()).hexdigest()[:10]
-        nifty_sub = f"NIFTY {index_pulse[0]['level']} | S1 {index_pulse[0]['support']} | R1 {index_pulse[0]['resistance']}" if index_pulse else f"NIFTY, BANK NIFTY & PRE-OPEN • {today_str}"
+        nifty_sub = f"NIFTY {index_pulse[0]['level']} | S1 {index_pulse[0]['support']} | R1 {index_pulse[0]['resistance']}" if index_pulse else f"NIFTY, BANK NIFTY & PRE-OPEN | {today_str}"
         local_thumb_path = create_local_unique_thumbnail(
             "NIFTY 50 & BANK NIFTY",
             thumb_headline or "KEY INTRADAY PIVOT LEVELS",
