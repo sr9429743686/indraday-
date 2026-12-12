@@ -17,9 +17,7 @@ from datetime import datetime, timedelta, timezone
 warnings.filterwarnings("ignore")
 
 import requests
-import numpy as np
 from curl_cffi import requests as c_requests
-from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageEnhance
 
 try:
     from google import genai as genai_new
@@ -39,6 +37,7 @@ except ImportError:
     OpenAI = None
 
 from web_publisher import fetch_existing_posts, publish_multilingual_to_website
+from news_photo_thumb import create_editorial_news_thumbnail
 
 # ==========================================
 # 1. CONFIGURATION & CREDENTIALS
@@ -74,7 +73,6 @@ OPENROUTER_KEYS = [
 
 THUMBNAIL_DIR = "thumbnails"
 os.makedirs(THUMBNAIL_DIR, exist_ok=True)
-AUTHOR_IMAGE_CANDIDATES = ["1001185905_2.png", "author.png", "1001185905.png", "author.jpg", "author.jpeg"]
 
 REQUIRED_TOTAL_SCORE = 200
 MAX_AUDIT_FIX_ROUNDS = 4
@@ -386,13 +384,6 @@ INDIC_DIGIT_TRANS = str.maketrans({
     for d in range(10)
 })
 
-THUMB_THEMES = [
-    {"bg1": (9, 20, 44), "bg2": (22, 54, 102), "accent": (250, 204, 21), "accent_txt": (15, 23, 42), "badge": (15, 118, 110), "glow": (56, 189, 248), "chart": (34, 197, 94)},
-    {"bg1": (7, 32, 32), "bg2": (16, 82, 78), "accent": (253, 224, 71), "accent_txt": (15, 23, 42), "badge": (234, 88, 12), "glow": (45, 212, 191), "chart": (74, 222, 128)},
-    {"bg1": (24, 14, 46), "bg2": (64, 26, 114), "accent": (251, 191, 36), "accent_txt": (15, 23, 42), "badge": (225, 29, 72), "glow": (192, 132, 252), "chart": (56, 189, 248)},
-    {"bg1": (18, 24, 36), "bg2": (44, 56, 82), "accent": (56, 189, 248), "accent_txt": (15, 23, 42), "badge": (22, 163, 74), "glow": (250, 204, 21), "chart": (52, 211, 153)},
-    {"bg1": (15, 23, 42), "bg2": (30, 58, 95), "accent": (16, 185, 129), "accent_txt": (15, 23, 42), "badge": (217, 119, 6), "glow": (110, 231, 183), "chart": (250, 204, 21)},
-]
 
 # 5 અલગ-અલગ માનવીય લેખન શૈલી અને પેજ લેઆઉટ (જેથી રોજની ઇન્ટ્રાડે પોસ્ટ એકસરખા AI ટેમ્પલેટ જેવી ન લાગે)
 HUMAN_WRITING_STYLES = [
@@ -921,211 +912,24 @@ def build_dynamic_intraday_angle(index_pulse, preopen_buying, after_hours_orders
 
 
 # ==========================================
-# 4. GOOGLE DISCOVER THUMBNAIL ENGINE (1280x720)
+# 4. EDITORIAL REAL-PHOTO NEWS THUMBNAIL ENGINE
 # ==========================================
-def load_author_photo():
-    for fname in AUTHOR_IMAGE_CANDIDATES:
-        if os.path.exists(fname):
-            return Image.open(fname).convert("RGBA")
-    for fname in sorted(os.listdir(".")):
-        fl = fname.lower()
-        if fl.endswith((".png", ".jpg", ".jpeg", ".webp")) and not fl.startswith(("thumb_", "logo", "input_file_")):
-            return Image.open(fname).convert("RGBA")
-    return None
-
-
-def remove_white_bg_numpy(img_rgba, threshold=236):
-    data = np.array(img_rgba)
-    r, g, b, a = data[:, :, 0], data[:, :, 1], data[:, :, 2], data[:, :, 3]
-    white_mask = (r >= threshold) & (g >= threshold) & (b >= threshold)
-    data[white_mask, 3] = 0
-    near_white = (~white_mask) & (r >= threshold - 20) & (g >= threshold - 20) & (b >= threshold - 20) & (a > 0)
-    avg = ((r[near_white].astype(np.int32) + g[near_white].astype(np.int32) + b[near_white].astype(np.int32)) // 3)
-    data[near_white, 3] = np.clip((threshold - avg) * 12, 0, 255).astype(np.uint8)
-    return Image.fromarray(data)
-
-
-def load_thumb_font(size, bold=True):
-    candidates = [
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-        "/usr/share/fonts/truetype/freefont/FreeSansBold.ttf",
-        "arialbd.ttf", "arial.ttf",
-    ]
-    for p in candidates:
-        if os.path.exists(p):
-            try:
-                return ImageFont.truetype(p, size)
-            except Exception:
-                pass
-    return ImageFont.load_default()
-
-
-def wrap_lines_to_px(draw, text, font, max_w):
-    words, lines, cur = text.split(), [], ""
-    for w in words:
-        test = f"{cur} {w}".strip()
-        bbox = draw.textbbox((0, 0), test, font=font)
-        if (bbox[2] - bbox[0]) <= max_w:
-            cur = test
-        else:
-            if cur:
-                lines.append(cur)
-            cur = w
-    if cur:
-        lines.append(cur)
-    return lines
-
-
-def fit_text_box(draw, text, max_w, start_sz=54, min_sz=28, max_lines=2):
-    for sz in range(start_sz, min_sz - 1, -2):
-        fnt = load_thumb_font(sz, bold=True)
-        lines = wrap_lines_to_px(draw, text, fnt, max_w)
-        if len(lines) <= max_lines and all((draw.textbbox((0, 0), l, font=fnt)[2] - draw.textbbox((0, 0), l, font=fnt)[0]) <= max_w for l in lines):
-            return fnt, lines
-    fnt = load_thumb_font(min_sz, bold=True)
-    return fnt, wrap_lines_to_px(draw, text, fnt, max_w)[:max_lines]
-
-
-def draw_candlestick_bg(canvas, th, seed_str):
-    W, H = canvas.size
-    overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    odraw = ImageDraw.Draw(overlay)
-    for x in range(0, W, 64):
-        odraw.line([(x, 0), (x, H)], fill=(255, 255, 255, 13), width=1)
-    for y in range(0, H, 64):
-        odraw.line([(0, y), (W, y)], fill=(255, 255, 255, 13), width=1)
-    rng, pts, base_y = random.Random(seed_str), [], 555
-    for i in range(18):
-        cx = 45 + i * 44
-        base_y = max(210, min(585, base_y + rng.randint(-36, 22)))
-        body_h = rng.randint(24, 70)
-        col = (34, 197, 94, 46) if rng.random() > 0.35 else (239, 68, 68, 38)
-        odraw.line([(cx, max(150, base_y - body_h // 2 - 22)), (cx, min(635, base_y + body_h // 2 + 22))], fill=col, width=3)
-        odraw.rounded_rectangle([cx - 8, base_y - body_h // 2, cx + 8, base_y + body_h // 2], radius=3, fill=col)
-        pts.append((cx, base_y - 18))
-    if len(pts) >= 2:
-        glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        ImageDraw.Draw(glow).line(pts, fill=(*th["chart"], 130), width=7)
-        glow = glow.filter(ImageFilter.GaussianBlur(radius=6))
-        overlay = Image.alpha_composite(overlay, glow)
-        ImageDraw.Draw(overlay).line(pts, fill=(*th["chart"], 195), width=3)
-    return Image.alpha_composite(canvas, overlay)
-
-
 def create_local_unique_thumbnail(main_label, thumb_headline, badge_text, sub_info, slug_id, theme_index=0):
-    """
-    Google Discover & Google News ઑપ્ટિમાઇઝ્ડ થમ્બનેલ:
-    - 1280 x 720 px (16:9 રેશિયો, Google Discover ના 1200px+ નિયમ મુજબ)
-    - quality=92 અને subsampling=0 સાથે મોબાઇલ ફીડમાં શાર્પ અક્ષરો
-    """
-    W, H = 1280, 720
-    th = THUMB_THEMES[theme_index % len(THUMB_THEMES)]
-    canvas = Image.new("RGBA", (W, H), (*th["bg1"], 255))
-    draw = ImageDraw.Draw(canvas)
-    for y in range(H):
-        t = y / H
-        r = int(th["bg1"][0] + (th["bg2"][0] - th["bg1"][0]) * t)
-        g = int(th["bg1"][1] + (th["bg2"][1] - th["bg1"][1]) * t)
-        b = int(th["bg1"][2] + (th["bg2"][2] - th["bg1"][2]) * t)
-        draw.line([(0, y), (W, y)], fill=(r, g, b, 255))
-
-    canvas = draw_candlestick_bg(canvas, th, slug_id)
-    lights = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ldraw = ImageDraw.Draw(lights)
-    ldraw.ellipse([710, 30, 1310, 650], fill=(*th["glow"], 95))
-    ldraw.ellipse([800, 110, 1220, 560], fill=(*th["accent"], 75))
-    ldraw.ellipse([-120, -80, 780, 740], fill=(4, 10, 22, 145))
-    canvas = Image.alpha_composite(canvas, lights.filter(ImageFilter.GaussianBlur(radius=45)))
-
-    author = load_author_photo()
-    if author is not None:
-        try:
-            w_a, h_a = author.size
-            corners = [author.getpixel((2, 2)), author.getpixel((w_a - 3, 2)), author.getpixel((2, h_a - 3)), author.getpixel((w_a - 3, h_a - 3))]
-            if sum(1 for r, g, b, a in corners if a > 220 and r > 230 and g > 230 and b > 230) >= 2:
-                author = remove_white_bg_numpy(author)
-            bbox = author.getbbox()
-            if bbox:
-                author = author.crop(bbox)
-            rgb_p = ImageEnhance.Sharpness(ImageEnhance.Color(ImageEnhance.Contrast(author.convert("RGB")).enhance(1.07)).enhance(1.06)).enhance(1.16)
-            author_enh = rgb_p.convert("RGBA")
-            author_enh.putalpha(author.getchannel("A"))
-            author = author_enh
-            target_h = 610
-            target_w = int(author.width * (target_h / author.height))
-            if target_w > 540:
-                target_h = int(target_h * (540 / target_w))
-                target_w = 540
-            author = author.resize((target_w, target_h), Image.Resampling.LANCZOS)
-            paste_x, paste_y = W - target_w - 16, H - target_h - 44
-            rim_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-            rim_fill = Image.new("RGBA", author.size, (*th["accent"], 210))
-            rim_fill.putalpha(author.getchannel("A"))
-            rim_layer.paste(rim_fill, (paste_x - 6, paste_y - 4))
-            canvas = Image.alpha_composite(canvas, rim_layer.filter(ImageFilter.GaussianBlur(radius=18)))
-            canvas.paste(author, (paste_x, paste_y), author)
-        except Exception as exc:
-            log.warning("Thumbnail author photo warning: %s", exc)
-
-    draw = ImageDraw.Draw(canvas)
-    draw.rectangle([0, 0, W, 9], fill=(*th["accent"], 255))
-    TEXT_X, MAX_W = 56, 660
-
-    clean_badge = re.sub(r"[^A-Za-z0-9\s\-&|•]", "", str(badge_text or "INTRADAY PIVOTS")).strip().upper()[:32]
-    f_badge = load_thumb_font(24, bold=True)
-    tb = draw.textbbox((0, 0), clean_badge, font=f_badge)
-    bw = min(MAX_W, (tb[2] - tb[0]) + 56)
-    draw.rounded_rectangle([TEXT_X, 46, TEXT_X + bw, 98], radius=10, fill=(*th["badge"], 255))
-    draw.text((TEXT_X + 28, 57), clean_badge, font=f_badge, fill=(255, 255, 255, 255))
-
-    clean_main = " ".join(re.sub(r"[^\x20-\x7E&]", "", str(main_label)).split()).upper()[:26]
-    f_main, main_lines = fit_text_box(draw, clean_main, MAX_W - 28, start_sz=48, min_sz=32, max_lines=1)
-    y_cur = 128
-    for idx, line in enumerate(main_lines):
-        lb = draw.textbbox((0, 0), line, font=f_main)
-        lw, lh = lb[2] - lb[0], lb[3] - lb[1]
-        if idx == 0:
-            draw.rounded_rectangle([TEXT_X - 6, y_cur - 6, TEXT_X + lw + 26, y_cur + lh + 18], radius=10, fill=(*th["accent"], 255))
-            draw.text((TEXT_X + 10, y_cur), line, font=f_main, fill=(*th["accent_txt"], 255))
-            y_cur += lh + 32
-        else:
-            draw.text((TEXT_X + 4, y_cur + 4), line, font=f_main, fill=(0, 0, 0, 220))
-            draw.text((TEXT_X, y_cur), line, font=f_main, fill=(255, 255, 255, 255))
-            y_cur += lh + 22
-
-    clean_hl = " ".join(re.sub(r"[^\x20-\x7E₹%+.-]", "", str(thumb_headline)).split()).upper()
-    f_hl, hl_lines = fit_text_box(draw, clean_hl, MAX_W, start_sz=44, min_sz=28, max_lines=2)
-    y_cur += 12
-    for line in hl_lines:
-        lb = draw.textbbox((0, 0), line, font=f_hl)
-        draw.text((TEXT_X + 4, y_cur + 4), line, font=f_hl, fill=(0, 0, 0, 230))
-        draw.text((TEXT_X, y_cur), line, font=f_hl, fill=(255, 255, 255, 255), stroke_width=2, stroke_fill=(0, 0, 0, 220))
-        y_cur += (lb[3] - lb[1]) + 20
-
-    clean_sub = re.sub(r"[^\x20-\x7E₹,.%|•\-]", "", str(sub_info)).strip().upper()
-    if clean_sub:
-        f_sub = load_thumb_font(23, bold=True)
-        sb = draw.textbbox((0, 0), clean_sub[:46], font=f_sub)
-        sub_y = min(H - 134, y_cur + 16)
-        draw.rounded_rectangle([TEXT_X - 6, sub_y - 8, min(TEXT_X + MAX_W, TEXT_X + (sb[2] - sb[0]) + 24), sub_y + (sb[3] - sb[1]) + 14], radius=8, fill=(15, 23, 42, 210))
-        draw.text((TEXT_X + 8, sub_y), clean_sub[:46], font=f_sub, fill=(226, 232, 240, 255))
-
-    bar_y = H - 72
-    draw.rectangle([0, bar_y, W, H], fill=(10, 15, 28, 248))
-    draw.rectangle([0, bar_y, W, bar_y + 4], fill=(*th["accent"], 255))
-    f_brand = load_thumb_font(26, bold=True)
-    bb_m = draw.textbbox((0, 0), "MARKET MUNAFA", font=f_brand)
-    brand_r = 46 + (bb_m[2] - bb_m[0]) + 40
-    draw.rounded_rectangle([46, bar_y + 14, brand_r, H - 12], radius=7, fill=(*th["accent"], 255))
-    draw.text((66, bar_y + 21), "MARKET MUNAFA", font=f_brand, fill=(15, 23, 42, 255))
-    draw.text((brand_r + 24, bar_y + 23), f"NSE/BSE LIVE DATA   •   {get_ist_now().strftime('%d %b %Y').upper()}", font=load_thumb_font(23, bold=False), fill=(226, 232, 240, 255))
-
-    out_path = os.path.join(THUMBNAIL_DIR, f"thumb_intra_{slug_id}.jpg")
-    canvas.convert("RGB").save(out_path, "JPEG", quality=92, optimize=True, subsampling=0)
-    return out_path
-
-
+    clean_badge = str(badge_text or "INTRADAY PIVOTS").strip()
+    sub_parts = []
+    if thumb_headline:
+        sub_parts.append(str(thumb_headline).strip())
+    if sub_info:
+        sub_parts.append(str(sub_info).strip())
+    sub_combined = "  |  ".join(sub_parts)
+    return create_editorial_news_thumbnail(
+        company_name=main_label or "Nifty 50 & Bank Nifty",
+        headline=f"{main_label} {thumb_headline} {sub_info}".strip(),
+        badge_text=clean_badge,
+        sub_info=sub_combined,
+        slug_id=f"intra_{slug_id}",
+        exchange="NSE/BSE",
+    )
 # ==========================================
 # 5. NSE LIVE SESSION (PRIMARY) + PREVIOUS-DAY PIVOTS & YAHOO FALLBACK
 # ==========================================
