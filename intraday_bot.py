@@ -2708,9 +2708,60 @@ def _publish_passed_languages_now(
     return True
 
 
+FIXED_INDIA_MARKET_HOLIDAYS_MMDD = {
+    "01-26": "Republic Day",
+    "08-15": "Independence Day",
+    "10-02": "Mahatma Gandhi Jayanti",
+    "12-25": "Christmas",
+}
+
+
+def is_indian_market_closed_today(ist_dt=None):
+    """
+    Returns (is_closed: bool, reason: str) for NSE/BSE Equity Market:
+      - Saturday (weekday == 5) -> Closed
+      - Sunday   (weekday == 6) -> Closed
+      - Fixed National Holidays -> Closed
+      - Official NSE Trading Holiday Master (CM segment) -> Closed
+    """
+    if os.environ.get("FORCE_RUN", "false").lower() == "true":
+        return False, ""
+    dt = ist_dt or get_ist_now()
+    if dt.weekday() == 5:
+        return True, "Saturday (શનિવાર — NSE/BSE શેરબજાર બંધ)"
+    if dt.weekday() == 6:
+        return True, "Sunday (રવિવાર — NSE/BSE શેરબજાર બંધ)"
+    mmdd = dt.strftime("%m-%d")
+    if mmdd in FIXED_INDIA_MARKET_HOLIDAYS_MMDD:
+        return True, f"National Holiday: {FIXED_INDIA_MARKET_HOLIDAYS_MMDD[mmdd]}"
+    today_nse_formats = {
+        dt.strftime("%d-%b-%Y").lower(),
+        f"{dt.day}-{dt.strftime('%b-%Y')}".lower(),
+        dt.strftime("%d-%B-%Y").lower(),
+    }
+    try:
+        nse_sess, nse_hdrs = create_nse_session()
+        r = nse_sess.get("https://www.nseindia.com/api/holiday-master?type=trading", headers=nse_hdrs, timeout=10)
+        if r.status_code == 200 and r.content:
+            payload = r.json() or {}
+            cm_rows = payload.get("CM") or payload.get("CBM") or []
+            for row in cm_rows:
+                t_date = str(row.get("tradingDate") or "").strip().lower()
+                if t_date in today_nse_formats:
+                    desc = str(row.get("description") or "NSE/BSE Trading Holiday").strip()
+                    return True, f"NSE/BSE Holiday: {desc}"
+    except Exception as exc:
+        log.warning("NSE holiday-master check warning: %s", exc)
+    return False, ""
+
+
 def run_intraday_bot():
     init_db()
     ist_now = get_ist_now()
+    closed, closed_reason = is_indian_market_closed_today(ist_now)
+    if closed:
+        log.info("🛑 Market Holiday Guard: આજે %s (%s) — શેરબજાર બંધ હોવાથી Intraday રિપોર્ટ સ્કિપ કર્યો (0 API calls).", ist_now.strftime("%A, %d %b %Y"), closed_reason)
+        return
     today_str = ist_now.strftime("%d %b %Y")
     today_key_date = ist_now.strftime("%Y-%m-%d")
     is_monday = ist_now.weekday() == 0
