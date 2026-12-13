@@ -2061,34 +2061,35 @@ def build_localized_category_table_html(cat_title, cat_desc, stocks_list, th_col
     if not stocks_list:
         return ""
     rows = ""
-    for s in stocks_list:
+    for i, s in enumerate(stocks_list):
         sign = "+" if not str(s["pChange"]).startswith("-") else ""
-        col = "#b91c1c" if str(s["pChange"]).startswith("-") else "#0f766e"
+        col = "#b91c1c" if str(s["pChange"]).startswith("-") else "#15803d"
+        row_bg = "#f8fafc" if i % 2 == 1 else "#ffffff"
         lv = s["levels"]
         rows += f"""
-        <tr style="border-bottom: 1px solid #e2e8f0;">
-          <td style="padding: 9px 6px; font-weight: 700; color: #0f172a; text-align: left; white-space: nowrap;">{html.escape(s['name'])}</td>
-          <td style="padding: 9px 6px; text-align: right; font-weight: 600; white-space: nowrap;">{html.escape(s['price'])}</td>
-          <td style="padding: 9px 6px; text-align: right; font-weight: 700; color: {col}; white-space: nowrap;">{sign}{html.escape(s['pChange'])}%</td>
-          <td style="padding: 9px 6px; text-align: right; color: #b91c1c; white-space: nowrap;">{html.escape(lv['s1'])}</td>
-          <td style="padding: 9px 6px; text-align: right; color: #334155; font-weight: 600; white-space: nowrap;">{html.escape(lv['pp'])}</td>
-          <td style="padding: 9px 6px; text-align: right; color: #0f766e; font-weight: 700; white-space: nowrap;">{html.escape(lv['r1'])}</td>
+        <tr style="background:{row_bg}; border-bottom:1px solid #e2e8f0;">
+          <td style="padding:10px; border:1px solid #e2e8f0; font-weight:700; color:#0f172a; text-align:left; white-space:nowrap;">{html.escape(s['name'])}</td>
+          <td style="padding:10px; border:1px solid #e2e8f0; text-align:right; font-weight:600; color:#0f172a; white-space:nowrap;">{html.escape(s['price'])}</td>
+          <td style="padding:10px; border:1px solid #e2e8f0; text-align:right; font-weight:700; color:{col}; white-space:nowrap;">{sign}{html.escape(s['pChange'])}%</td>
+          <td style="padding:10px; border:1px solid #e2e8f0; text-align:right; color:#b91c1c; font-weight:600; white-space:nowrap;">{html.escape(lv['s1'])}</td>
+          <td style="padding:10px; border:1px solid #e2e8f0; text-align:right; color:#111827; font-weight:700; white-space:nowrap;">{html.escape(lv['pp'])}</td>
+          <td style="padding:10px; border:1px solid #e2e8f0; text-align:right; color:#15803d; font-weight:700; white-space:nowrap;">{html.escape(lv['r1'])}</td>
         </tr>
         """
     return f"""
-    <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 15px; margin-bottom: 20px; box-sizing: border-box;">
-      <h3 style="margin: 0 0 4px 0; font-size: 17px; color: #0f172a;">{html.escape(cat_title)}</h3>
-      <p style="margin: 0 0 10px 0; font-size: 13.5px; color: #475569;">{html.escape(cat_desc)}</p>
-      <div style="width: 100%; overflow-x: auto;">
-        <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+    <div style="background:#ffffff; border:1px solid #cbd5e1; border-radius:10px; padding:15px; margin-bottom:20px; box-sizing:border-box;">
+      <h3 style="margin:0 0 6px 0; font-size:17px; font-weight:800; color:#0f172a; border-left:4px solid #b91c1c; padding-left:10px; line-height:1.35;">{html.escape(cat_title)}</h3>
+      <p style="margin:0 0 12px 0; font-size:13.5px; color:#475569;">{html.escape(cat_desc)}</p>
+      <div class="mm-table-wrap" style="width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; border:1px solid #cbd5e1; border-radius:8px; background:#ffffff;">
+        <table class="mm-data-table" style="width:100%; min-width:500px; border-collapse:collapse; font-size:13.5px; margin:0;">
           <thead>
-            <tr style="background: #f8fafc; border-bottom: 2px solid #cbd5e1; color: #0f172a;">
-              <th style="padding: 8px 6px; text-align: left;">{html.escape(th_cols[0])}</th>
-              <th style="padding: 8px 6px; text-align: right;">{html.escape(th_cols[1])}</th>
-              <th style="padding: 8px 6px; text-align: right;">{html.escape(th_cols[2])}</th>
-              <th style="padding: 8px 6px; text-align: right;">{html.escape(th_cols[3])}</th>
-              <th style="padding: 8px 6px; text-align: right;">{html.escape(th_cols[4])}</th>
-              <th style="padding: 8px 6px; text-align: right;">{html.escape(th_cols[5])}</th>
+            <tr style="background:#111827; border-bottom:2.5px solid #b91c1c; color:#ffffff;">
+              <th style="padding:10px; border:1px solid #334155; text-align:left; font-weight:700; white-space:nowrap;">{html.escape(th_cols[0])}</th>
+              <th style="padding:10px; border:1px solid #334155; text-align:right; font-weight:700; white-space:nowrap;">{html.escape(th_cols[1])}</th>
+              <th style="padding:10px; border:1px solid #334155; text-align:right; font-weight:700; white-space:nowrap;">{html.escape(th_cols[2])}</th>
+              <th style="padding:10px; border:1px solid #334155; text-align:right; font-weight:700; white-space:nowrap;">{html.escape(th_cols[3])}</th>
+              <th style="padding:10px; border:1px solid #334155; text-align:right; font-weight:700; white-space:nowrap;">{html.escape(th_cols[4])}</th>
+              <th style="padding:10px; border:1px solid #334155; text-align:right; font-weight:700; white-space:nowrap;">{html.escape(th_cols[5])}</th>
             </tr>
           </thead>
           <tbody>{rows}</tbody>
@@ -2097,26 +2098,37 @@ def build_localized_category_table_html(cat_title, cat_desc, stocks_list, th_col
     </div>
     """
 
-
 def build_localized_middle_data_html(lang_code, index_pulse, preopen_buying, after_hours_orders, categorized, upcoming_today, today_str, cutoff_label, is_monday):
     ui = LANG_UI[lang_code]
     idx_rows = "".join(
-        f"<tr style='border-bottom:1px solid #e2e8f0;'><td style='padding:9px 6px;font-weight:700;color:#0f172a;'>{html.escape(ip['name'])}</td>"
-        f"<td style='padding:9px 6px;text-align:right;font-weight:600;'>{html.escape(ip['level'])}</td>"
-        f"<td style='padding:9px 6px;text-align:right;color:{'#b91c1c' if ip['diff_num'] < 0 else '#0f766e'};font-weight:700;'>{html.escape(ip['change'])}</td>"
-        f"<td style='padding:9px 6px;text-align:right;color:#b91c1c;'>{html.escape(ip['support'])}</td>"
-        f"<td style='padding:9px 6px;text-align:right;color:#334155;font-weight:600;'>{html.escape(ip['pivot'])}</td>"
-        f"<td style='padding:9px 6px;text-align:right;color:#0f766e;font-weight:700;'>{html.escape(ip['resistance'])}</td></tr>"
-        for ip in index_pulse
+        f"<tr style='background:{'#f8fafc' if idx_i % 2 == 1 else '#ffffff'}; border-bottom:1px solid #e2e8f0;'>"
+        f"<td style='padding:10px; border:1px solid #e2e8f0; font-weight:700; color:#0f172a; text-align:left; white-space:nowrap;'>{html.escape(ip['name'])}</td>"
+        f"<td style='padding:10px; border:1px solid #e2e8f0; text-align:right; font-weight:600; color:#0f172a; white-space:nowrap;'>{html.escape(ip['level'])}</td>"
+        f"<td style='padding:10px; border:1px solid #e2e8f0; text-align:right; color:{'#b91c1c' if ip['diff_num'] < 0 else '#15803d'}; font-weight:700; white-space:nowrap;'>{html.escape(ip['change'])}</td>"
+        f"<td style='padding:10px; border:1px solid #e2e8f0; text-align:right; color:#b91c1c; font-weight:600; white-space:nowrap;'>{html.escape(ip['support'])}</td>"
+        f"<td style='padding:10px; border:1px solid #e2e8f0; text-align:right; color:#111827; font-weight:700; white-space:nowrap;'>{html.escape(ip['pivot'])}</td>"
+        f"<td style='padding:10px; border:1px solid #e2e8f0; text-align:right; color:#15803d; font-weight:700; white-space:nowrap;'>{html.escape(ip['resistance'])}</td></tr>"
+        for idx_i, ip in enumerate(index_pulse)
     )
     thi = ui["th_idx"]
     idx_block = f"""
-    <div style="background:#ffffff; border:1px solid #cbd5e1; border-radius:10px; padding:15px; margin-bottom:22px; overflow-x:auto;">
-      <h2 style="margin:0 0 10px 0; font-size:18px; color:#0f172a; border-left:4px solid #1d4ed8; padding-left:10px;">{html.escape(ui['idx_title'])} ({html.escape(today_str)})</h2>
-      <table style="width:100%; border-collapse:collapse; font-size:13px;">
-        <thead><tr style="background:#f8fafc; border-bottom:2px solid #cbd5e1;"><th style="padding:8px 6px; text-align:left;">{html.escape(thi[0])}</th><th style="padding:8px 6px; text-align:right;">{html.escape(thi[1])}</th><th style="padding:8px 6px; text-align:right;">{html.escape(thi[2])}</th><th style="padding:8px 6px; text-align:right;">{html.escape(thi[3])}</th><th style="padding:8px 6px; text-align:right;">{html.escape(thi[4])}</th><th style="padding:8px 6px; text-align:right;">{html.escape(thi[5])}</th></tr></thead>
-        <tbody>{idx_rows}</tbody>
-      </table>
+    <div style="background:#ffffff; border:1px solid #cbd5e1; border-radius:10px; padding:15px; margin-bottom:22px; box-sizing:border-box;">
+      <h2 style="margin:0 0 12px 0; font-size:18px; font-weight:800; color:#0f172a; border-left:4px solid #b91c1c; padding-left:10px; line-height:1.35;">{html.escape(ui['idx_title'])} ({html.escape(today_str)})</h2>
+      <div class="mm-table-wrap" style="width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; border:1px solid #cbd5e1; border-radius:8px; background:#ffffff;">
+        <table class="mm-data-table" style="width:100%; min-width:500px; border-collapse:collapse; font-size:13.5px; margin:0;">
+          <thead>
+            <tr style="background:#111827; border-bottom:2.5px solid #b91c1c; color:#ffffff;">
+              <th style="padding:10px; border:1px solid #334155; text-align:left; font-weight:700; white-space:nowrap;">{html.escape(thi[0])}</th>
+              <th style="padding:10px; border:1px solid #334155; text-align:right; font-weight:700; white-space:nowrap;">{html.escape(thi[1])}</th>
+              <th style="padding:10px; border:1px solid #334155; text-align:right; font-weight:700; white-space:nowrap;">{html.escape(thi[2])}</th>
+              <th style="padding:10px; border:1px solid #334155; text-align:right; font-weight:700; white-space:nowrap;">{html.escape(thi[3])}</th>
+              <th style="padding:10px; border:1px solid #334155; text-align:right; font-weight:700; white-space:nowrap;">{html.escape(thi[4])}</th>
+              <th style="padding:10px; border:1px solid #334155; text-align:right; font-weight:700; white-space:nowrap;">{html.escape(thi[5])}</th>
+            </tr>
+          </thead>
+          <tbody>{idx_rows}</tbody>
+        </table>
+      </div>
     </div>
     """ if idx_rows else ""
 
@@ -2124,22 +2136,34 @@ def build_localized_middle_data_html(lang_code, index_pulse, preopen_buying, aft
     if preopen_buying:
         thp = ui["th_po"]
         po_rows = "".join(
-            f"<tr style='border-bottom:1px solid #e2e8f0;'><td style='padding:8px 6px;font-weight:700;color:#0f172a;'>{html.escape(p['symbol'])}</td>"
-            f"<td style='padding:8px 6px;text-align:right;font-weight:600;'>{html.escape(p['price'])}</td>"
-            f"<td style='padding:8px 6px;text-align:right;font-weight:700;color:{'#b91c1c' if p['pct_num'] < 0 else '#0f766e'};'>{html.escape(p['pChange'])}</td>"
-            f"<td style='padding:8px 6px;text-align:right;color:#0f766e;font-weight:700;'>{html.escape(p['buy_qty'])}</td>"
-            f"<td style='padding:8px 6px;text-align:right;color:#64748b;'>{html.escape(p['sell_qty'])}</td>"
-            f"<td style='padding:8px 6px;text-align:right;font-weight:700;color:#1d4ed8;'>{html.escape(p['buy_sell_ratio'])}</td></tr>"
-            for p in preopen_buying
+            f"<tr style='background:{'#f8fafc' if po_i % 2 == 1 else '#ffffff'}; border-bottom:1px solid #e2e8f0;'>"
+            f"<td style='padding:10px; border:1px solid #e2e8f0; font-weight:700; color:#0f172a; text-align:left; white-space:nowrap;'>{html.escape(p['symbol'])}</td>"
+            f"<td style='padding:10px; border:1px solid #e2e8f0; text-align:right; font-weight:600; color:#0f172a; white-space:nowrap;'>{html.escape(p['price'])}</td>"
+            f"<td style='padding:10px; border:1px solid #e2e8f0; text-align:right; font-weight:700; color:{'#b91c1c' if p['pct_num'] < 0 else '#15803d'}; white-space:nowrap;'>{html.escape(p['pChange'])}</td>"
+            f"<td style='padding:10px; border:1px solid #e2e8f0; text-align:right; color:#111827; font-weight:700; white-space:nowrap;'>{html.escape(p['buy_qty'])}</td>"
+            f"<td style='padding:10px; border:1px solid #e2e8f0; text-align:right; color:#64748b; white-space:nowrap;'>{html.escape(p['sell_qty'])}</td>"
+            f"<td style='padding:10px; border:1px solid #e2e8f0; text-align:right; font-weight:700; color:#b91c1c; white-space:nowrap;'>{html.escape(p['buy_sell_ratio'])}</td></tr>"
+            for po_i, p in enumerate(preopen_buying)
         )
         preopen_block = f"""
-        <div style="background:#ffffff; border:1px solid #cbd5e1; border-radius:10px; padding:15px; margin-bottom:22px; overflow-x:auto;">
-          <h2 style="margin:0 0 6px 0; font-size:18px; color:#0f172a; border-left:4px solid #0f766e; padding-left:10px;">{html.escape(ui['po_title'])}</h2>
-          <p style="margin:0 0 10px 0; font-size:13.5px; color:#475569;">{html.escape(ui['po_desc'])}</p>
-          <table style="width:100%; border-collapse:collapse; font-size:13px;">
-            <thead><tr style="background:#f8fafc; border-bottom:2px solid #cbd5e1;"><th style="padding:8px 6px; text-align:left;">{html.escape(thp[0])}</th><th style="padding:8px 6px; text-align:right;">{html.escape(thp[1])}</th><th style="padding:8px 6px; text-align:right;">{html.escape(thp[2])}</th><th style="padding:8px 6px; text-align:right;">{html.escape(thp[3])}</th><th style="padding:8px 6px; text-align:right;">{html.escape(thp[4])}</th><th style="padding:8px 6px; text-align:right;">{html.escape(thp[5])}</th></tr></thead>
-            <tbody>{po_rows}</tbody>
-          </table>
+        <div style="background:#ffffff; border:1px solid #cbd5e1; border-radius:10px; padding:15px; margin-bottom:22px; box-sizing:border-box;">
+          <h2 style="margin:0 0 6px 0; font-size:18px; font-weight:800; color:#0f172a; border-left:4px solid #b91c1c; padding-left:10px; line-height:1.35;">{html.escape(ui['po_title'])}</h2>
+          <p style="margin:0 0 12px 0; font-size:13.5px; color:#475569;">{html.escape(ui['po_desc'])}</p>
+          <div class="mm-table-wrap" style="width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; border:1px solid #cbd5e1; border-radius:8px; background:#ffffff;">
+            <table class="mm-data-table" style="width:100%; min-width:500px; border-collapse:collapse; font-size:13.5px; margin:0;">
+              <thead>
+                <tr style="background:#111827; border-bottom:2.5px solid #b91c1c; color:#ffffff;">
+                  <th style="padding:10px; border:1px solid #334155; text-align:left; font-weight:700; white-space:nowrap;">{html.escape(thp[0])}</th>
+                  <th style="padding:10px; border:1px solid #334155; text-align:right; font-weight:700; white-space:nowrap;">{html.escape(thp[1])}</th>
+                  <th style="padding:10px; border:1px solid #334155; text-align:right; font-weight:700; white-space:nowrap;">{html.escape(thp[2])}</th>
+                  <th style="padding:10px; border:1px solid #334155; text-align:right; font-weight:700; white-space:nowrap;">{html.escape(thp[3])}</th>
+                  <th style="padding:10px; border:1px solid #334155; text-align:right; font-weight:700; white-space:nowrap;">{html.escape(thp[4])}</th>
+                  <th style="padding:10px; border:1px solid #334155; text-align:right; font-weight:700; white-space:nowrap;">{html.escape(thp[5])}</th>
+                </tr>
+              </thead>
+              <tbody>{po_rows}</tbody>
+            </table>
+          </div>
         </div>
         """
 
@@ -2152,23 +2176,23 @@ def build_localized_middle_data_html(lang_code, index_pulse, preopen_buying, aft
             o_url = (loc.get("url") if isinstance(loc, dict) else None) or o["url"]
             o_title = (loc.get("title") if isinstance(loc, dict) else None) or o["title"]
             ord_items.append(
-                f"<li style='margin-bottom:9px; padding-bottom:8px; border-bottom:1px dashed #e2e8f0;'><a href='{html.escape(o_url, quote=True)}' style='color:#1d4ed8; font-weight:700; text-decoration:none;'>{html.escape(o_title)}</a> <span style='font-size:12px; color:#64748b; display:inline-block;'>({html.escape(o['published_time'])})</span></li>"
+                f"<li style='margin-bottom:9px; padding-bottom:8px; border-bottom:1px dashed #e2e8f0;'><a href='{html.escape(o_url, quote=True)}' class='mm-theme-link' style='color:#b91c1c; font-weight:700; text-decoration:none;'>{html.escape(o_title)}</a> <span style='font-size:12px; color:#64748b; display:inline-block;'>({html.escape(o['published_time'])})</span></li>"
             )
         ord_li = "".join(ord_items)
         base_hdr = ui["ord_mon"] if is_monday else ui["ord_day"]
-        count_badge = f"<span style='display:inline-block; background:#fff7ed; color:#c2410c; border:1px solid #fdba74; font-size:12px; font-weight:700; padding:2px 9px; border-radius:999px; margin-left:6px; vertical-align:middle;'>{total_orders}</span>"
+        count_badge = f"<span style='display:inline-block; background:#fef2f2; color:#b91c1c; border:1px solid #fecaca; font-size:12px; font-weight:700; padding:2px 9px; border-radius:999px; margin-left:6px; vertical-align:middle;'>{total_orders}</span>"
         if total_orders > 4:
             list_container = f"""
             <div style="font-size:12px; color:#64748b; font-weight:600; margin-bottom:6px;">&#8597; {html.escape(ui['scroll_hint'].format(n=total_orders))}</div>
             <div class="mm-orders-scroll" style="max-height:290px; overflow-y:auto; -webkit-overflow-scrolling:touch; background:#ffffff; border:1px solid #e2e8f0; border-radius:8px; padding:12px 14px 4px 14px;">
-              <ul style="margin:0; padding-left:18px; font-size:14.5px; line-height:1.65;">{ord_li}</ul>
+              <ul style="margin:0; padding-left:22px; font-size:14.5px; line-height:1.65;">{ord_li}</ul>
             </div>
             """
         else:
-            list_container = f"<ul style='margin:0; padding-left:20px; font-size:14.5px; line-height:1.7;'>{ord_li}</ul>"
+            list_container = f"<ul style='margin:0; padding-left:22px; font-size:14.5px; line-height:1.7;'>{ord_li}</ul>"
         orders_block = f"""
-        <div style="background:#f8fafc; border:1px solid #cbd5e1; border-left:4px solid #ea580c; border-radius:10px; padding:15px 18px; margin-bottom:22px;">
-          <h2 style="margin:0 0 6px 0; font-size:18px; color:#0f172a;">{html.escape(base_hdr)} ({html.escape(cutoff_label)}) {count_badge}</h2>
+        <div style="background:#f8fafc; border:1px solid #cbd5e1; border-left:4px solid #b91c1c; border-radius:10px; padding:15px 18px; margin-bottom:22px;">
+          <h2 style="margin:0 0 6px 0; font-size:18px; font-weight:800; color:#0f172a;">{html.escape(base_hdr)} ({html.escape(cutoff_label)}) {count_badge}</h2>
           <p style="margin:0 0 10px 0; font-size:13.5px; color:#475569;">{html.escape(ui['ord_desc'])}</p>
           {list_container}
         </div>
@@ -2183,17 +2207,16 @@ def build_localized_middle_data_html(lang_code, index_pulse, preopen_buying, aft
 
     cal_inner = (
         f"<p style='font-size:14.5px; color:#334155;'>{ui['cal_count'].format(n=len(upcoming_today))}</p>"
-        f"<ol style='column-count:2; column-gap:16px; font-size:13.5px; line-height:1.7;'>{''.join(f'<li>{html.escape(c)}</li>' for c in upcoming_today[:24])}</ol>"
+        f"<ol style='column-count:2; column-gap:16px; font-size:13.5px; line-height:1.7; padding-left:26px;'>{''.join(f'<li>{html.escape(c)}</li>' for c in upcoming_today[:24])}</ol>"
     ) if upcoming_today else f"<p style='font-size:14.5px; color:#334155;'>{html.escape(ui['cal_empty'])}</p>"
     cal_block = f"""
     <div style="background:#ffffff; border:1px solid #cbd5e1; border-radius:10px; padding:15px; margin-bottom:22px;">
-      <h2 style="margin:0 0 10px 0; font-size:18px; color:#0f172a; border-left:4px solid #0f766e; padding-left:10px;">{html.escape(ui['cal_title'])} ({html.escape(today_str)})</h2>
+      <h2 style="margin:0 0 10px 0; font-size:18px; font-weight:800; color:#0f172a; border-left:4px solid #b91c1c; padding-left:10px;">{html.escape(ui['cal_title'])} ({html.escape(today_str)})</h2>
       {cal_inner}
-      <p style="margin:10px 0 0 0;"><a href="{BSE_FORTH_RESULTS_URL}" target="_blank" rel="nofollow noopener" style="color:#1d4ed8; font-weight:700; text-decoration:none;">{html.escape(ui['cal_link'])}</a></p>
+      <p style="margin:10px 0 0 0;"><a href="{BSE_FORTH_RESULTS_URL}" target="_blank" rel="nofollow noopener" class="mm-theme-link" style="color:#b91c1c; font-weight:700; text-decoration:none;">{html.escape(ui['cal_link'])}</a></p>
     </div>
     """
     return idx_block + preopen_block + orders_block + seg_block + cal_block
-
 
 def _paragraphs_html(body_text):
     chunks = [p.strip() for p in re.split(r"\n\s*\n", str(body_text or "").strip()) if p.strip()]
@@ -2237,7 +2260,7 @@ def build_single_lang_intraday_html(lang_code, pack, middle_data_html, chart_url
     if pending_codes:
         pending_map_json = json.dumps({c: PENDING_LANG_MESSAGES.get(c, PENDING_LANG_MESSAGES["en"]) for c in pending_codes}, ensure_ascii=False)
         pending_notice_html = f"""
-      <div id="mm-pending-{uid}" role="status" aria-live="polite" style="display:none; background:#fffbeb; border:1.5px solid #f59e0b; border-left:4px solid #d97706; color:#92400e; border-radius:8px; padding:12px 16px; margin:-8px 0 18px 0; font-size:14.5px; font-weight:700; text-align:center; line-height:1.6;"></div>
+      <div id="mm-pending-{uid}" role="status" aria-live="polite" style="display:none; background:#fef2f2; border:1.5px solid #fecaca; border-left:4px solid #b91c1c; color:#991b1b; border-radius:8px; padding:12px 16px; margin:-8px 0 18px 0; font-size:14.5px; font-weight:700; text-align:center; line-height:1.6;"></div>
       <script>
         (function(){{
           var m = {pending_map_json};
@@ -2293,7 +2316,7 @@ def build_single_lang_intraday_html(lang_code, pack, middle_data_html, chart_url
 
     high_li = "".join(f"<li style='margin-bottom:8px; color:#1e293b; line-height:1.7;'>{html.escape(str(k))}</li>" for k in (pack.get("highlights") or []) if k)
     sec_html = "".join(
-        f"<h2 style='font-size:19px; font-weight:800; color:#0f172a; margin:24px 0 10px 0; border-left:4px solid #1d4ed8; padding-left:10px; line-height:1.4;'>{html.escape(str(s.get('heading', '')))}</h2>"
+        f"<h2 style='font-size:19px; font-weight:800; color:#0f172a; margin:24px 0 10px 0; border-left:4px solid #b91c1c; padding-left:10px; line-height:1.4;'>{html.escape(str(s.get('heading', '')))}</h2>"
         f"{_paragraphs_html(s.get('body', ''))}"
         for s in (pack.get("sections") or []) if s.get("body")
     )
@@ -2313,12 +2336,12 @@ def build_single_lang_intraday_html(lang_code, pack, middle_data_html, chart_url
             faq_schema_list.append({"@type": "Question", "name": clean_md(q_clean), "acceptedAnswer": {"@type": "Answer", "text": clean_md(a_raw)}})
 
     lead_box_html = f"""
-      <p style="font-size: 16px; line-height: 1.85; color: #0f172a; background: #f8fafc; padding: 15px 18px; border-radius: 8px; border: 1px solid #e2e8f0; border-left: 4px solid #1d4ed8; margin-bottom: 18px;">
+      <p style="font-size: 16px; line-height: 1.85; color: #0f172a; background: #f8fafc; padding: 15px 18px; border-radius: 8px; border: 1px solid #e2e8f0; border-left:4px solid #b91c1c; margin-bottom: 18px;">
         <strong>{html.escape(sum_lbl_dyn)}:</strong> {html.escape(str(pack.get('lead', '')))}
       </p>"""
 
     highlights_box_html = f"""
-      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-left: 4px solid #0f766e; border-radius: 8px; padding: 15px 18px; margin-bottom: 20px;">
+      <div style="background: #ffffff; border: 1px solid #e2e8f0; border-left:4px solid #b91c1c; border-radius: 8px; padding: 15px 18px; margin-bottom: 20px;">
         <h2 style="margin: 0 0 10px 0; font-size: 18px; font-weight: 800; color: #0f172a;">{html.escape(hi_lbl_dyn)}</h2>
         <ul style="margin: 0; padding-left: 20px; font-size: 15px;">{high_li}</ul>
       </div>"""
@@ -2332,7 +2355,7 @@ def build_single_lang_intraday_html(lang_code, pack, middle_data_html, chart_url
 
     faq_block_html = f"""
       <div style="margin: 24px 0;">
-        <h2 style="font-size: 19px; font-weight: 800; color: #0f172a; margin-bottom: 12px; border-left:4px solid #0f766e; padding-left:10px;">{html.escape(faq_lbl_dyn)}</h2>
+        <h2 style="font-size: 19px; font-weight: 800; color: #0f172a; margin-bottom: 12px; border-left:4px solid #b91c1c; padding-left:10px;">{html.escape(faq_lbl_dyn)}</h2>
         {faq_cards}
       </div>""" if faq_cards else ""
 
@@ -2387,7 +2410,7 @@ def build_single_lang_intraday_html(lang_code, pack, middle_data_html, chart_url
         if r_url.startswith("/"):
             r_url = f"{SITE_BASE_URL}{r_url}"
         if r_url and r_ttl:
-            rel_items.append(f"<li style='margin-bottom:7px;'><a href='{html.escape(r_url, quote=True)}' style='color:#1d4ed8; font-weight:600; text-decoration:none;'>{html.escape(r_ttl)}</a></li>")
+            rel_items.append(f"<li style='margin-bottom:7px;'><a href='{html.escape(r_url, quote=True)}' class='mm-theme-link' style='color:#b91c1c; font-weight:700; text-decoration:none;'>{html.escape(r_ttl)}</a></li>")
     rel_li = "".join(rel_items)
 
     schema_json = json.dumps([
@@ -2429,6 +2452,17 @@ def build_single_lang_intraday_html(lang_code, pack, middle_data_html, chart_url
         #mm-post-{uid} .mm-orders-scroll::-webkit-scrollbar {{ width: 6px; }}
         #mm-post-{uid} .mm-orders-scroll::-webkit-scrollbar-track {{ background: #f1f5f9; border-radius: 6px; }}
         #mm-post-{uid} .mm-orders-scroll::-webkit-scrollbar-thumb {{ background: #94a3b8; border-radius: 6px; }}
+        #mm-post-{uid} .mm-table-wrap {{ width: 100% !important; overflow-x: auto !important; -webkit-overflow-scrolling: touch; border: 1px solid #cbd5e1 !important; border-radius: 8px !important; background: #ffffff; }}
+        #mm-post-{uid} .mm-data-table {{ width: 100% !important; min-width: 480px; border-collapse: collapse !important; margin: 0 !important; font-size: 13.5px !important; line-height: 1.45 !important; }}
+        #mm-post-{uid} .mm-data-table th {{ background: #111827 !important; color: #ffffff !important; padding: 10px !important; border: 1px solid #334155 !important; font-weight: 700 !important; white-space: nowrap !important; }}
+        #mm-post-{uid} .mm-data-table td {{ padding: 10px !important; border: 1px solid #e2e8f0 !important; vertical-align: middle !important; }}
+        #mm-post-{uid} .mm-data-table tbody tr:nth-child(even) td {{ background: #f8fafc !important; }}
+        #mm-post-{uid} .mm-theme-link {{ color: #b91c1c !important; text-decoration: none; }}
+        #mm-post-{uid} .mm-theme-link:hover {{ color: #991b1b !important; text-decoration: underline !important; }}
+        #mm-post-{uid} ul, #mm-post-{uid} ol {{ padding-left: 26px !important; list-style-position: outside !important; }}
+        body.dark-mode #mm-post-{uid} .mm-data-table td {{ border-color: #253041 !important; color: #e5e7eb !important; background: #0f141c !important; }}
+        body.dark-mode #mm-post-{uid} .mm-data-table tbody tr:nth-child(even) td {{ background: #161d28 !important; }}
+        body.dark-mode #mm-post-{uid} .mm-theme-link {{ color: #f87171 !important; }}
       </style>
       <figure style="text-align:center; margin: 0 0 18px 0;">
         <img src="{hero_placeholder}" alt="{esc_title_attr}" title="{esc_title_attr}" width="1280" height="720" loading="eager" fetchpriority="high" style="width:100%; height:auto; border-radius:12px; box-shadow:0 4px 16px rgba(15,23,42,0.12);" />
@@ -2441,13 +2475,13 @@ def build_single_lang_intraday_html(lang_code, pack, middle_data_html, chart_url
         {"".join(lang_links)}
       </nav>{pending_notice_html}
       {main_sections_html}
-      <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; padding: 15px 18px; margin: 22px 0; font-size: 14.5px; color: #0f172a;">
+      <div class="mm-also-read" style="background: #fffafa; border: 1px solid #fecaca; border-left:4px solid #b91c1c; border-radius: 8px; padding: 15px 18px; margin: 22px 0; font-size: 14.5px; color: #0f172a;">
         <strong>{html.escape(ui['also_read'])}</strong>
         <ul style="margin: 8px 0 0 0; padding-left: 20px; line-height: 1.75;">
           {rel_li}
-          <li style="margin-bottom:6px;"><a href="{SITE_BASE_URL}/orders" style="color:#0f766e; font-weight:700; text-decoration:none;">{html.escape(ui['tracker_link'])}</a></li>
-          <li style="margin-bottom:6px;"><a href="{SITE_BASE_URL}/tools#research" style="color:#0f766e; font-weight:700; text-decoration:none;">{html.escape(ui['research_link'])}</a></li>
-          <li><a href="{SITE_BASE_URL}/tools" style="color:#1d4ed8; font-weight:600; text-decoration:none;">{html.escape(ui['calc_link'])}</a></li>
+          <li style="margin-bottom:6px;"><a href="{SITE_BASE_URL}/orders" class="mm-theme-link" style="color:#b91c1c; font-weight:700; text-decoration:none;">{html.escape(ui['tracker_link'])}</a></li>
+          <li style="margin-bottom:6px;"><a href="{SITE_BASE_URL}/tools#research" class="mm-theme-link" style="color:#b91c1c; font-weight:700; text-decoration:none;">{html.escape(ui['research_link'])}</a></li>
+          <li><a href="{SITE_BASE_URL}/tools" class="mm-theme-link" style="color:#b91c1c; font-weight:700; text-decoration:none;">{html.escape(ui['calc_link'])}</a></li>
         </ul>
       </div>
       <hr style="border: none; border-top: 1px solid #e2e8f0; margin: 22px 0;" />
