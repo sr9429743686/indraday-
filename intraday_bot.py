@@ -850,7 +850,8 @@ def select_human_writing_style(today_key_date="", recent_posts=None):
             continue
         lbls = " ".join(str(x).lower() for x in (rp.get("labels") or []))
         t_low = str(rp.get("title") or "").lower()
-        if "intraday" in lbls or ("nifty" in t_low and ("pivot" in t_low or "intraday" in t_low)):
+        slug_l = str(rp.get("slug") or rp.get("url") or "").lower()
+        if "market pulse" not in lbls and "pre-market" not in slug_l and "closing-bell" not in slug_l and ("intraday-levels" in slug_l or ("nifty" in t_low and "pivot" in t_low)):
             st_val = str(rp.get("writing_style") or "").strip()
             if st_val:
                 last_intraday_style = st_val
@@ -2552,13 +2553,41 @@ def send_telegram_alert(text_msg, local_thumb_path="", photo_url=""):
 # 10. MAIN RUNNER
 # ==========================================
 def _find_todays_intraday_post_on_site(recent_posts, today_key_date):
+    """
+    Matches ONLY today's dedicated `intraday_bot.py` post (slug `nifty-50-bank-nifty-intraday-levels-YYYY-MM-DD`).
+    STRICTLY IGNORES `market_pulse_bot.py` posts like Pre-Market Outlook (`gift-nifty-pre-market-...`),
+    Closing Bell Wrap (`market-closing-bell-...`), or any `MARKET PULSE` post even if they carry the `INTRADAY` label!
+    """
+    expected_slug = f"nifty-50-bank-nifty-intraday-levels-{today_key_date}"
+    pulse_skip_re = re.compile(
+        r"(gift[-_ ]?nifty|pre[-_ ]?market|closing[-_ ]?bell|closing[-_ ]?wrap|market[-_ ]?pulse|fii[-_ ]?dii|corporate[-_ ]?actions)",
+        flags=re.I,
+    )
     for rp in (recent_posts or []):
+        if not isinstance(rp, dict):
+            continue
+        slug_raw = str(rp.get("slug") or "").strip().lower()
+        url_raw = str(rp.get("url") or "").strip().lower()
+        # 1. Exact slug/URL match for today's intraday_bot.py post (100% reliable regardless of timezone!)
+        if slug_raw == expected_slug or expected_slug in url_raw:
+            return rp
+
         iso_d = str(rp.get("iso_date") or rp.get("published") or "")[:10]
         if iso_d != today_key_date:
             continue
+
         t_low = str(rp.get("title") or "").lower()
         lbls = " ".join(str(x).lower() for x in (rp.get("labels") or []))
-        if "intraday" in lbls or ("nifty" in t_low and ("bank" in t_low or "pivot" in t_low or "intraday" in t_low)):
+        meta_blob = f"{slug_raw} {url_raw} {t_low} {lbls}"
+
+        # 2. NEVER match Market Pulse Pre-Market / Closing Wrap posts!
+        if pulse_skip_re.search(meta_blob):
+            continue
+
+        # 3. Fallback match ONLY for genuine Nifty/Bank Nifty Pivot/Intraday Levels posts
+        if ("intraday-levels" in slug_raw or "intraday-levels" in url_raw) or (
+            "nifty" in t_low and "pivot" in t_low and "bank" in t_low
+        ):
             return rp
     return None
 
@@ -2792,10 +2821,15 @@ def run_intraday_bot():
         log.info("ℹ️ Local EN page snapshot missing; including EN with pending languages to preserve root index.")
         pending_langs = ["en"] + pending_langs
 
+    if site_today_post:
+        log.info("🔎 Found today's existing Intraday Pivot post on site: %s", site_today_post.get("slug") or site_today_post.get("url") or site_today_post.get("title", "")[:60])
     log.info(
-        "🌐 Active Languages: %s | Already Published Today (SKIP): %s | Pending (FRESH NSE DATA): %s",
+        "🌐 Active Languages: %s | Already Published Today (SKIP): %s (Cache=%d, DB=%d, Site=%s) | Pending (FRESH NSE DATA): %s",
         ", ".join(lc.upper() for lc in ACTIVE_LANGS),
         ", ".join(lc.upper() for lc in ACTIVE_LANGS if lc in published_set) or "None",
+        len(pub_state.get("published_langs") or []),
+        len(db_pub_langs),
+        "YES" if site_today_post else "NO",
         ", ".join(lc.upper() for lc in pending_langs) or "None",
     )
     if not pending_langs:
