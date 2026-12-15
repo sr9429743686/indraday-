@@ -1451,7 +1451,7 @@ def call_ai_json(prompt_text, temperature=0.25):
             or_idx, or_key = OPENROUTER_ROTATOR.acquire_key(estimated_tokens=est_tokens)
             if not or_key:
                 break
-            for or_model in ["google/gemini-2.5-flash", "google/gemma-3-27b-it:free"]:
+            for or_model in ["meta-llama/llama-3.3-70b-instruct:free", "google/gemma-3-27b-it:free"]:
                 try:
                     client = OpenAI(base_url="https://openrouter.ai/api/v1", api_key=or_key)
                     completion = client.chat.completions.create(model=or_model, messages=[{"role": "user", "content": prompt_text}], temperature=temperature, max_tokens=4096)
@@ -1533,34 +1533,115 @@ def flatten_pack(pack):
 
 
 def fetch_live_intraday_trending_queries() -> list[str]:
-    """Google Trends India RSS + Google Suggest (gl=in) પરથી આજના ટ્રેડર્સ શું સર્ચ કરી રહ્યા છે તે SEBI-સેફ ક્વેરીઝ લાવે છે."""
-    raw_queries = []
+    """
+    લાસ્ટ 1 કલાક (Last-Hour / Realtime) માં ભારતમાં લોકો ઇન્ટ્રાડે (Intraday) વિશે સૌથી વધુ
+    જે કીવૉર્ડ સર્ચ કરી રહ્યા હોય તે શોધીને સ્કોરિંગ સાથે SEBI-સેફ યાદી લાવે છે:
+      1) Google Trends India Realtime Business/Finance (Last-Hour rising queries)
+      2) Google Trends India RSS (Last 1–3 hours pubDate + highest approx_traffic priority)
+      3) Google India Live Search Suggest (gl=in) Intraday-focused seeds
+    """
+    scored_candidates = []  # (score, query_text)
     seen_low = set()
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+    now_utc = datetime.now(timezone.utc)
 
-    def _add_q(q_txt):
+    unsafe_terms = (
+        "target", "buy call", "sell call", "prediction", "jackpot", "sure shot",
+        "multibagger", "tomorrow prediction", "tips", "telegram", "guaranteed",
+        "whatsapp", "free call", "operator", "upper circuit",
+    )
+    intraday_core_terms = (
+        "intraday", "nifty 50", "bank nifty", "nifty", "pivot", "pre open",
+        "stocks to watch", "stocks for today", "share market today", "stock market today",
+    )
+
+    def _add_scored(q_txt, base_score=50):
         q_clean = " ".join(str(q_txt or "").split()).strip()
-        if not q_clean or len(q_clean) < 4:
+        if not q_clean or len(q_clean) < 5 or len(q_clean) > 75:
             return
         low = q_clean.lower()
-        if low not in seen_low:
-            seen_low.add(low)
-            raw_queries.append(q_clean)
+        if any(u in low for u in unsafe_terms):
+            return
+        if not any(k in low for k in intraday_core_terms):
+            return
+        if low in seen_low:
+            return
+        seen_low.add(low)
+        sc = int(base_score)
+        # ઇન્ટ્રાડે કીવૉર્ડને સૌથી વધુ પ્રાથમિકતા (user preference)
+        if "intraday" in low:
+            sc += 45
+        if "nifty" in low or "bank nifty" in low:
+            sc += 20
+        if "today" in low or "levels" in low or "pivot" in low or "stocks" in low:
+            sc += 15
+        scored_candidates.append((sc, q_clean))
 
+    # 1. Google Trends India Realtime Business/Finance (Last-Hour rising stories & queries)
     try:
-        r = requests.get("https://trends.google.com/trending/rss?geo=IN", headers=headers, timeout=6)
+        rt_url = "https://trends.google.com/trends/api/realtimetrends?hl=en-IN&tz=-330&cat=b&fi=0&fs=0&geo=IN&ri=300&rs=20&sort=0"
+        r_rt = requests.get(rt_url, headers=headers, timeout=7)
+        if r_rt.status_code == 200 and r_rt.text:
+            body_rt = re.sub(r"^\)\]\}'\s*,?\s*", "", r_rt.text.strip())
+            rt_data = json.loads(body_rt)
+            stories = ((rt_data.get("storySummaries") or {}).get("trendingStories") or [])
+            for st in stories[:25]:
+                for ent in (st.get("entityNames") or []):
+                    _add_scored(ent, base_score=115)
+                st_title = str(st.get("title") or "").strip()
+                if st_title:
+                    _add_scored(st_title, base_score=110)
+    except Exception:
+        pass
+
+    # 2. Google Trends India RSS — Last 1–3 hours & highest approx_traffic boost
+    try:
+        r = requests.get("https://trends.google.com/trending/rss?geo=IN", headers=headers, timeout=7)
         if r.status_code == 200 and r.content:
             root = ET.fromstring(r.content)
             for item in root.findall(".//item"):
                 t_el = item.find("title")
-                if t_el is not None and t_el.text:
-                    t_txt = t_el.text.strip()
-                    if any(k in t_txt.lower() for k in ("nifty", "sensex", "bank nifty", "share market", "stock market", "stocks to watch")):
-                        _add_q(t_txt)
+                if t_el is None or not t_el.text:
+                    continue
+                t_txt = t_el.text.strip()
+                # Check pubDate age (prioritize Last 1 Hour!)
+                pub_el = item.find("pubDate")
+                recency_bonus = 70
+                if pub_el is not None and pub_el.text:
+                    try:
+                        from email.utils import parsedate_to_datetime
+                        p_dt = parsedate_to_datetime(pub_el.text.strip())
+                        if p_dt.tzinfo is None:
+                            p_dt = p_dt.replace(tzinfo=timezone.utc)
+                        age_hrs = max(0.0, (now_utc - p_dt.astimezone(timezone.utc)).total_seconds() / 3600.0)
+                        if age_hrs <= 1.5:
+                            recency_bonus = 130  # Last-hour top priority!
+                        elif age_hrs <= 4.0:
+                            recency_bonus = 105
+                    except Exception:
+                        pass
+                # Parse approximate search traffic volume if present
+                traffic_bonus = 0
+                for ch in list(item):
+                    if ch.tag.lower().endswith("approx_traffic") and ch.text:
+                        digits = re.sub(r"[^0-9]", "", ch.text)
+                        if digits:
+                            tv = int(digits)
+                            traffic_bonus = 25 if tv >= 50000 else (15 if tv >= 10000 else 5)
+                _add_scored(t_txt, base_score=recency_bonus + traffic_bonus)
     except Exception:
         pass
 
-    for seed in ("nifty 50 levels today", "bank nifty pivot today", "stocks to watch today india", "nse pre open movers"):
+    # 3. Google India Live Search Suggest (Intraday-first seeds)
+    intraday_seeds = (
+        "intraday stocks for today",
+        "nifty 50 intraday levels today",
+        "bank nifty intraday levels today",
+        "best intraday stocks today",
+        "intraday pivot points today",
+        "nse pre open intraday stocks",
+    )
+    for seed_idx, seed in enumerate(intraday_seeds):
         try:
             ac_url = (
                 "https://suggestqueries.google.com/complete/search"
@@ -1570,14 +1651,13 @@ def fetch_live_intraday_trending_queries() -> list[str]:
             if resp.status_code == 200:
                 payload = resp.json()
                 suggestions = payload[1] if isinstance(payload, list) and len(payload) > 1 else []
-                for s in suggestions[:3]:
-                    _add_q(s)
+                for rank_i, s in enumerate(suggestions[:4]):
+                    _add_scored(s, base_score=max(60, 95 - (seed_idx * 4) - (rank_i * 3)))
         except Exception:
             continue
 
-    unsafe_terms = ("target", "buy call", "sell call", "prediction", "jackpot", "sure shot", "multibagger", "tomorrow prediction")
-    safe_queries = [q for q in raw_queries if not any(u in q.lower() for u in unsafe_terms)]
-    return safe_queries[:6]
+    scored_candidates.sort(key=lambda x: x[0], reverse=True)
+    return [q for _sc, q in scored_candidates[:8]]
 
 
 def _extract_verified_context_number_pool(context_data):
@@ -2584,16 +2664,36 @@ def _find_todays_intraday_post_on_site(recent_posts, today_key_date):
         if pulse_skip_re.search(meta_blob):
             continue
 
-        # 3. Fallback match ONLY for genuine Nifty/Bank Nifty Pivot/Intraday Levels posts
-        if ("intraday-levels" in slug_raw or "intraday-levels" in url_raw) or (
-            "nifty" in t_low and "pivot" in t_low and "bank" in t_low
+        # 3. Fallback match ONLY for genuine Intraday / Pivot posts created by intraday_bot.py
+        if (
+            "intraday" in slug_raw
+            or "intraday" in url_raw
+            or ("nifty" in t_low and "pivot" in t_low)
         ):
             return rp
     return None
 
 
-def _make_today_intraday_slug(en_title, today_key_date):
-    """એક દિવસની બધી 5 ભાષાઓ માટે એક જ ફિક્સ URL Slug — ક્યારેય નવી/ડુપ્લિકેટ પોસ્ટ નહીં બને."""
+def _make_today_intraday_slug(en_title, today_key_date, trending_queries=None):
+    """
+    લાસ્ટ 1 કલાક (Last-Hour) માં સૌથી વધુ સર્ચ થતા Intraday કીવૉર્ડના આધારે SEO-ફ્રેન્ડલી URL Slug બનાવે છે.
+    દિવસમાં એક જ વાર બનીને `pub_state["slug"]` માં લોક થાય છે જેથી 5 ભાષાઓ માટે એક જ URL રહે.
+    """
+    use_trends_slug = os.environ.get("USE_GOOGLE_TRENDS_SLUG", "true").lower() == "true"
+    if use_trends_slug and trending_queries:
+        # ઇન્ટ્રાડે કીવૉર્ડને પ્રથમ પ્રાથમિકતા
+        ordered = [q for q in trending_queries if "intraday" in str(q).lower()] + [
+            q for q in trending_queries if "intraday" not in str(q).lower()
+        ]
+        for kw in ordered:
+            kw_clean = re.sub(r"\b20\d{2}\b", "", str(kw or "")).strip()
+            sl = re.sub(r"[^a-z0-9]+", "-", kw_clean.lower()).strip("-")
+            sl = re.sub(r"-+", "-", sl)[:52].strip("-")
+            if len(sl) >= 10 and any(k in sl for k in ("intraday", "nifty", "bank-nifty", "pivot", "stocks")):
+                if "intraday" not in sl and len(sl) <= 42:
+                    sl = f"{sl}-intraday"
+                log.info("🔗 Selected Last-Hour Trending Intraday URL Slug: %s-%s (from '%s')", sl, today_key_date, kw)
+                return f"{sl}-{today_key_date}"
     return f"nifty-50-bank-nifty-intraday-levels-{today_key_date}"
 
 
@@ -2611,6 +2711,7 @@ def _publish_passed_languages_now(
     thumb_badge,
     overview_key,
     style_cfg=None,
+    trending_queries=None,
 ):
     """
     જે ભાષાઓ આ રનમાં 200/200 પાસ થઈ છે તેને અગાઉ પબ્લિશ થયેલી ભાષાઓ સાથે જોડીને
@@ -2626,7 +2727,7 @@ def _publish_passed_languages_now(
 
     ready_langs = [lc for lc in ACTIVE_LANGS if lc in merged_pages]
     en_title = str(merged_pages["en"]["pack"]["seo_title"]).strip()
-    custom_slug = pub_state.get("slug") or _make_today_intraday_slug(en_title, today_key_date)
+    custom_slug = pub_state.get("slug") or _make_today_intraday_slug(en_title, today_key_date, trending_queries=trending_queries)
     active_style_id = (style_cfg or {}).get("id") or pub_state.get("writing_style") or "WIRE_DISPATCH"
     theme_idx = (style_cfg or {}).get("theme_idx", get_total_posted_count())
 
@@ -2961,6 +3062,7 @@ def run_intraday_bot():
             thumb_badge=thumb_badge,
             overview_key=overview_key,
             style_cfg=style_cfg,
+            trending_queries=trending_queries,
         )
         if ok:
             published_any_this_run = True
