@@ -5,10 +5,10 @@ import html
 import time
 import hashlib
 import sqlite3
+import xml.etree.ElementTree as ET
+from email.utils import parsedate_to_datetime
 import requests
-import feedparser
 from datetime import datetime, timezone, timedelta
-from dateutil import parser as date_parser
 from google import genai
 from google.genai import types
 
@@ -367,8 +367,49 @@ def collect_bse_public_announcements(days_back: int = 1) -> list[dict]:
     return items
 
 
+def _parse_rss_datetime(pub_raw: str):
+    """Parses RSS/NSE dates using Python built-in libraries only."""
+    raw = re.sub(r"\bIST\b", "+0530", str(pub_raw or "").strip())
+    if not raw:
+        return None
+    try:
+        dt = parsedate_to_datetime(raw)
+        if dt is not None:
+            return dt.replace(tzinfo=IST_TZ) if dt.tzinfo is None else dt.astimezone(IST_TZ)
+    except Exception:
+        pass
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        return dt.replace(tzinfo=IST_TZ) if dt.tzinfo is None else dt.astimezone(IST_TZ)
+    except Exception:
+        pass
+    cleaned = re.sub(r"\s*[+-]\d{4}$", "", raw).strip()
+    for fmt in (
+        "%d-%b-%Y %H:%M:%S",
+        "%d-%B-%Y %H:%M:%S",
+        "%d-%m-%Y %H:%M:%S",
+        "%d/%m/%Y %H:%M:%S",
+        "%Y-%m-%d %H:%M:%S",
+        "%d-%b-%Y",
+        "%d/%m/%Y",
+    ):
+        try:
+            return datetime.strptime(cleaned, fmt).replace(tzinfo=IST_TZ)
+        except Exception:
+            continue
+    return None
+
+
+def _xml_child_text(node, names: set[str]) -> str:
+    for ch in list(node):
+        tag_local = ch.tag.rsplit("}", 1)[-1].lower()
+        if tag_local in names and ch.text:
+            return ch.text.strip()
+    return ""
+
+
 def collect_nse_rss_announcements() -> list[dict]:
-    """Reads official public NSE Corporate Announcements RSS feed."""
+    """Reads official public NSE Corporate Announcements RSS feed using Python built-in XML parser."""
     items = []
     try:
         r = requests.get(
@@ -378,22 +419,22 @@ def collect_nse_rss_announcements() -> list[dict]:
         )
         if r.status_code != 200 or not r.content:
             return items
-        parsed = feedparser.parse(r.content)
+        root = ET.fromstring(r.content)
+        nodes = [n for n in root.iter() if n.tag.rsplit("}", 1)[-1].lower() in ("item", "entry")]
         cutoff = get_ist_now() - timedelta(hours=36)
-        for e in (parsed.entries or [])[:120]:
-            title = strip_html(e.get("title", ""))
-            summary = strip_html(e.get("summary", "") or e.get("description", ""))
-            link = str(e.get("link", "")).strip()
-            pub_raw = e.get("published") or e.get("updated") or ""
-            if pub_raw:
-                try:
-                    dt = date_parser.parse(re.sub(r"\bIST\b", "+0530", pub_raw), dayfirst=True)
-                    if dt.tzinfo is None:
-                        dt = dt.replace(tzinfo=IST_TZ)
-                    if dt.astimezone(IST_TZ) < cutoff:
-                        continue
-                except Exception:
-                    pass
+        for node in nodes[:120]:
+            title = strip_html(html.unescape(_xml_child_text(node, {"title"})))
+            summary = strip_html(html.unescape(_xml_child_text(node, {"description", "summary"})))
+            link = _xml_child_text(node, {"link"}).strip()
+            if not link:
+                for ch in list(node):
+                    if ch.tag.rsplit("}", 1)[-1].lower() == "link" and ch.attrib.get("href"):
+                        link = ch.attrib["href"].strip()
+                        break
+            pub_raw = _xml_child_text(node, {"pubdate", "published", "updated"})
+            dt = _parse_rss_datetime(pub_raw)
+            if dt is not None and dt < cutoff:
+                continue
             blob = f"{title} {summary}"
             if not title or ROUTINE_NOISE_RE.search(blob) or not MATERIAL_EVENT_RE.search(blob):
                 continue
