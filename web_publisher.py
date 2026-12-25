@@ -21,6 +21,9 @@ RSS_FEED_PATH = "rss.xml"
 RSS_MAX_ITEMS = max(10, min(100, int(os.getenv("RSS_MAX_ITEMS", "30"))))
 ENABLE_WEBSUB_PING = os.getenv("ENABLE_WEBSUB_PING", "true").strip().lower() not in ("0", "false", "no")
 WEBSUB_HUB_URL = os.getenv("WEBSUB_HUB_URL", "https://pubsubhubbub.appspot.com/").strip('"\' ')
+ENABLE_INDEXNOW_PING = os.getenv("ENABLE_INDEXNOW_PING", "true").strip().lower() not in ("0", "false", "no")
+INDEXNOW_KEY = os.getenv("INDEXNOW_KEY", "e46d9c76d8b2f204780548f20a189e79").strip('"\' ')
+INDEXNOW_ENDPOINT = os.getenv("INDEXNOW_ENDPOINT", "https://api.indexnow.org/indexnow").strip('"\' ')
 INDEX_PAGE_SIZE = int(os.getenv("INDEX_PAGE_SIZE", "150"))
 MAX_ARCHIVE_PAGES = int(os.getenv("MAX_ARCHIVE_PAGES", "30"))
 AUTHOR_NAME = os.getenv("AUTHOR_NAME", "Sachin Patel").strip('"\' ')
@@ -244,7 +247,7 @@ class WebPublisher:
         low = str(url or "").strip().lower()
         if not low:
             return True
-        if any(bad in low for bad in ("?cat=", "?search=", "?q=", "index.json", "/ipo-upload", "/page-")):
+        if any(bad in low for bad in ("?cat=", "?search=", "?q=", "index.json", "/ipo-upload", "/page-", "-etf-nav-", "-mf-nav-", "-nav-as-on-")):
             return True
         if re.search(r"(intraday-levels|intraday-pivot|intraday-technical|pivot-zones|pivot-data|-pivots-|technical-data|active-stocks-intraday)", low):
             ref_today = today_date or datetime.datetime.now(IST_TZ).date()
@@ -263,6 +266,84 @@ class WebPublisher:
             if dt_parsed is None or (ref_today - dt_parsed).days > 2:
                 return True
         return False
+
+    @staticmethod
+    def _detect_daily_digest_kind(slug: str, labels: list[str] | None, day_tag: str) -> str:
+        """
+        Identifies whether a post belongs to one of the 3 consolidated daily-digest posts
+        for `day_tag` (e.g. '25-dec-2026'). Returns '' for standalone/IPO/pulse posts so
+        two distinct standalone stories on the same day are NEVER merged or redirected.
+        """
+        sl = str(slug or "").strip().lower()
+        if not sl or not day_tag or not sl.endswith(f"-{day_tag}"):
+            return ""
+        up_lbls = [str(x).strip().upper() for x in (labels or []) if str(x).strip()]
+        primary = up_lbls[0] if up_lbls else ""
+        if primary == "ORDER WINS" and "order-win" in sl:
+            return "daily_orders"
+        if primary == "STOCKS RESULT" and "result" in sl:
+            return "daily_results"
+        if primary == "MARKET NEWS" and "INTRADAY" in up_lbls:
+            return "daily_market_news"
+        return ""
+
+    @staticmethod
+    def _build_redirect_html(target_url: str, title: str, lang_code: str = "en") -> str:
+        """Lightweight, search-engine-safe instant redirect stub for superseded daily slugs."""
+        lc = lang_code if lang_code in LANG_META else "en"
+        html_lang = LANG_META[lc]["html_lang"]
+        safe_url = html.escape(target_url, quote=True)
+        safe_title = html.escape(title or "Market Munafa", quote=True)
+        js_url = json.dumps(target_url)
+        return (
+            f'<!DOCTYPE html>\n'
+            f'<html lang="{html_lang}">\n'
+            f'<head>\n'
+            f'  <meta charset="UTF-8" />\n'
+            f'  <meta name="robots" content="noindex, follow" />\n'
+            f'  <link rel="canonical" href="{safe_url}" />\n'
+            f'  <meta http-equiv="refresh" content="0; url={safe_url}" />\n'
+            f'  <title>{safe_title} | Market Munafa</title>\n'
+            f'  <script>window.location.replace({js_url});</script>\n'
+            f'</head>\n'
+            f'<body style="font-family:system-ui,sans-serif;padding:24px;text-align:center;">\n'
+            f'  <p>Redirecting to the latest updated report: <a href="{safe_url}">{safe_title}</a></p>\n'
+            f'</body>\n'
+            f'</html>\n'
+        )
+
+    def _find_superseded_daily_slugs(
+        self,
+        existing_items: list[dict],
+        new_slug: str,
+        labels: list[str] | None,
+        now_ist: datetime.datetime,
+    ) -> list[str]:
+        """Auto-detects earlier same-day dynamic slugs for the same daily digest."""
+        day_tag = now_ist.strftime("%d-%b-%Y").lower()
+        today_iso = now_ist.strftime("%Y-%m-%d")
+        kind = self._detect_daily_digest_kind(new_slug, labels, day_tag)
+        if not kind:
+            return []
+        superseded: list[str] = []
+        seen: set[str] = {str(new_slug).strip().lower()}
+        for item in (existing_items or []):
+            if not isinstance(item, dict):
+                continue
+            item_day = str(item.get("iso_date") or "")[:10]
+            if item_day and item_day != today_iso:
+                continue
+            old_sl = str(item.get("slug") or "").strip().lower()
+            if not old_sl:
+                raw_u = str(item.get("url") or "").strip().rstrip("/")
+                old_sl = re.sub(r"\.html$", "", raw_u.rsplit("/", 1)[-1], flags=re.I).lower()
+            if not old_sl or old_sl in seen:
+                continue
+            item_lbls = item.get("labels") if isinstance(item.get("labels"), list) else [item.get("category") or ""]
+            if self._detect_daily_digest_kind(old_sl, item_lbls, day_tag) == kind:
+                seen.add(old_sl)
+                superseded.append(old_sl)
+        return superseded
 
     @staticmethod
     def _extract_writing_style(body_html: str) -> str:
@@ -336,7 +417,7 @@ class WebPublisher:
         )
         base_esc = re.escape(self.site_base_url)
         body_html = re.sub(
-            rf"({base_esc}/(?:results|orders|tools|ipo-fundamental|about|contact|privacy|disclaimer))\.html(?=[\"'#?])",
+            rf"({base_esc}/(?:results|orders|live-buying|tools|ipo-fundamental|about|contact|privacy|disclaimer))\.html(?=[\"'#?])",
             r"\1",
             body_html,
             flags=re.IGNORECASE,
@@ -710,6 +791,7 @@ class WebPublisher:
         )
 
         url_ipo_hub = html.escape(self._static_page_url("ipo-fundamental"), quote=True)
+        url_live_buying = html.escape(self._static_page_url("live-buying"), quote=True)
         url_results = html.escape(self._static_page_url("results"), quote=True)
         url_orders = html.escape(self._static_page_url("orders"), quote=True)
         url_tools = html.escape(self._static_page_url("tools"), quote=True)
@@ -875,6 +957,7 @@ class WebPublisher:
       --sans: {lm['font_css']};
     }}
     body.dark-mode {{
+      color-scheme: dark;
       --paper: #0f141c;
       --paper-alt: #161d28;
       --ink: #f3f4f6;
@@ -882,7 +965,7 @@ class WebPublisher:
       --muted: #9ca3af;
       --rule: #253041;
       --rule-strong: #f3f4f6;
-      --accent: #ef4444;
+      --accent: #f87171;
       --accent-blue: #60a5fa;
       --accent-green: #34d399;
       --up: #4ade80;
@@ -973,9 +1056,27 @@ class WebPublisher:
     .content a:not(.mm-langbar a) {{ color: var(--accent); }}
     .content a[style*="#0f766e"], .content a[style*="#047857"], .content a[style*="#15803d"], .content a[style*="#1d4ed8"] {{ color: var(--accent) !important; }}
     .content a:not(.mm-langbar a):hover {{ text-decoration: underline; }}
-    body.dark-mode .content, body.dark-mode .content p, body.dark-mode .content li, body.dark-mode .content td {{ color: var(--ink-soft) !important; }}
-    body.dark-mode .content h2, body.dark-mode .content h3, body.dark-mode .content strong {{ color: var(--ink) !important; }}
-    body.dark-mode .content div[style*="background:#fff"], body.dark-mode .content div[style*="background: #fff"], body.dark-mode .content div[style*="background:#f8fafc"], body.dark-mode .content div[style*="background: #f8fafc"], body.dark-mode .content div[style*="background:#fffafa"], body.dark-mode .content div[style*="background: #fffafa"] {{ background: var(--paper-alt) !important; border-color: var(--rule) !important; }}
+    body.dark-mode .icon-btn {{ border-color: #334155; }}
+    body.dark-mode .content, body.dark-mode .content article, body.dark-mode .content p, body.dark-mode .content li, body.dark-mode .content td {{ color: var(--ink-soft) !important; }}
+    body.dark-mode .content h2, body.dark-mode .content h3, body.dark-mode .content h4, body.dark-mode .content strong {{ color: var(--ink) !important; }}
+    body.dark-mode .content section[style*="background:#fff"], body.dark-mode .content section[style*="background: #fff"], body.dark-mode .content section[style*="background:#f8fafc"], body.dark-mode .content section[style*="background: #f8fafc"], body.dark-mode .content div[style*="background:#fff"], body.dark-mode .content div[style*="background: #fff"], body.dark-mode .content div[style*="background:#f8fafc"], body.dark-mode .content div[style*="background: #f8fafc"], body.dark-mode .content div[style*="background:#f1f5f9"], body.dark-mode .content div[style*="background: #f1f5f9"], body.dark-mode .content p[style*="background:#f8fafc"] {{ background: var(--paper-alt) !important; border-color: var(--rule) !important; }}
+    body.dark-mode .content div[style*="background:#fffafa"], body.dark-mode .content div[style*="background: #fffafa"] {{ background: #1b151a !important; border-color: #4c1d24 !important; border-left-color: #ef4444 !important; }}
+    body.dark-mode .content div[style*="background:#ecfdf5"], body.dark-mode .content div[style*="background:#f0fdf4"] {{ background: #0f291e !important; border-color: #166534 !important; }}
+    body.dark-mode .content div[style*="background:#fef2f2"] {{ background: #2a1215 !important; border-color: #7f1d1d !important; }}
+    body.dark-mode .content div[style*="background:#eff6ff"] {{ background: #132238 !important; border-color: #1e40af !important; }}
+    body.dark-mode .content div[style*="background:#fffbeb"] {{ background: #292011 !important; border-color: #92400e !important; }}
+    body.dark-mode .content section[style*="background:#fff"] div[style*="background:#f8fafc"], body.dark-mode .content .mm-order-card div[style*="background:#f8fafc"], body.dark-mode .content .mm-res-card div[style*="background:#f8fafc"] {{ background: #0f141c !important; border-color: var(--rule) !important; }}
+    body.dark-mode .content div[style*="color:#0f172a"], body.dark-mode .content div[style*="color: #0f172a"], body.dark-mode .content div[style*="color:#111827"], body.dark-mode .content div[style*="color:#1e293b"], body.dark-mode .content span[style*="color:#0f172a"], body.dark-mode .content span[style*="color:#1e293b"] {{ color: #f8fafc !important; }}
+    body.dark-mode .content div[style*="color:#64748b"], body.dark-mode .content div[style*="color:#475569"], body.dark-mode .content span[style*="color:#64748b"] {{ color: #94a3b8 !important; }}
+    body.dark-mode .content div[style*="color:#78350f"], body.dark-mode .content div[style*="color:#92400e"] {{ color: #fde68a !important; }}
+    body.dark-mode .content table a, body.dark-mode .content td a, body.dark-mode .content a[style*="color:#0f172a"], body.dark-mode .content a[style*="color: #0f172a"], body.dark-mode .content a[style*="color:#111827"] {{ color: #93c5fd !important; }}
+    body.dark-mode .content .mm-langbar {{ background: var(--paper-alt) !important; border-color: var(--rule) !important; }}
+    body.dark-mode .content .mm-langbar a, body.dark-mode .content .mm-langbar button {{ background: #0f141c !important; color: #e2e8f0 !important; border-color: #334155 !important; }}
+    body.dark-mode .content .mm-langbar span[aria-current="page"] {{ background: #ef4444 !important; border-color: #ef4444 !important; color: #ffffff !important; }}
+    body.dark-mode .content svg text[fill="#0f172a"], body.dark-mode .content svg text[fill="#1e293b"] {{ fill: #f1f5f9 !important; }}
+    body.dark-mode .content svg text[fill="#64748b"] {{ fill: #94a3b8 !important; }}
+    body.dark-mode .content svg line[stroke="#e2e8f0"] {{ stroke: #334155 !important; }}
+    body.dark-mode .content hr {{ border-top-color: var(--rule) !important; }}
     body.dark-mode .content .mm-table-wrap {{ border-color: var(--rule) !important; background: var(--paper) !important; }}
     body.dark-mode .content td {{ border-color: var(--rule) !important; background: var(--paper) !important; }}
     body.dark-mode .content tbody tr:nth-child(even) td {{ background: var(--paper-alt) !important; }}
@@ -1001,6 +1102,7 @@ class WebPublisher:
   </style>
 </head>
 <body>
+  <script>if (localStorage.getItem("mm_dark") === "1") {{ document.body.classList.add("dark-mode"); }}</script>
   <!-- Slide-out Navigation Drawer -->
   <div class="drawer-backdrop" id="drawer-backdrop"></div>
   <aside class="side-drawer" id="side-drawer" aria-label="All Sections">
@@ -1011,6 +1113,7 @@ class WebPublisher:
     <div class="drawer-grp-title">Live Dashboards &amp; Tools</div>
     <ul class="drawer-links">
       <li><a href="{url_ipo_hub}">IPO Fundamental Hub</a></li>
+      <li><a href="{url_live_buying}">Live Buying Tracker</a></li>
       <li><a href="{url_orders}">Corporate Order Wins Tracker</a></li>
       <li><a href="{url_results}">Quarterly Results Dashboard</a></li>
       <li><a href="{url_tools}">Free Stock Market Calculators</a></li>
@@ -1018,6 +1121,7 @@ class WebPublisher:
     <div class="drawer-grp-title">News Sections</div>
     <ul class="drawer-links">
       <li><a href="{self.site_base_url}/">Top Headlines</a></li>
+      <li><a href="{self.site_base_url}/?cat=MARKET%20NEWS" rel="nofollow">Market News</a></li>
       <li><a href="{self.site_base_url}/?cat=ORDER%20WINS" rel="nofollow">Order Wins</a></li>
       <li><a href="{self.site_base_url}/?cat=STOCKS%20RESULT" rel="nofollow">Quarterly Results</a></li>
       <li><a href="{self.site_base_url}/?cat=INTRADAY" rel="nofollow">Intraday &amp; Nifty Pivots</a></li>
@@ -1059,7 +1163,7 @@ class WebPublisher:
         <span class="mast-name">Market <span>Munafa</span></span>
       </a>
       <div class="mast-right">
-        <a class="icon-btn" href="{self.site_base_url}/" aria-label="Search">&#128269;</a>
+        <a class="icon-btn" href="{self.site_base_url}/" aria-label="Search"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></a>
         <button class="icon-btn" id="dark-mode-btn" type="button" aria-label="Toggle Dark Mode">&#9790;</button>
       </div>
     </div>
@@ -1069,6 +1173,7 @@ class WebPublisher:
   <nav class="section-strip" aria-label="News Sections">
     <div class="sec-nav-in">
       <a href="{self.site_base_url}/">Top News</a>
+      <a href="{self.site_base_url}/?cat=MARKET%20NEWS" rel="nofollow">Market News</a>
       <a href="{self.site_base_url}/?cat=ORDER%20WINS" rel="nofollow">Order Wins</a>
       <a href="{self.site_base_url}/?cat=STOCKS%20RESULT" rel="nofollow">Results</a>
       <a href="{self.site_base_url}/?cat=INTRADAY" rel="nofollow">Nifty &amp; Intraday</a>
@@ -1079,6 +1184,7 @@ class WebPublisher:
       <a href="{self.site_base_url}/?cat=GOLD" rel="nofollow">Gold</a>
       <a href="{self.site_base_url}/?cat=SILVER" rel="nofollow">Silver</a>
       <a class="sec-tool-link" href="{url_ipo_hub}">IPO Hub &#8599;</a>
+      <a class="sec-tool-link" href="{url_live_buying}">Live Buying &#8599;</a>
       <a class="sec-tool-link" href="{url_orders}">Order Tracker &#8599;</a>
       <a class="sec-tool-link" href="{url_results}">Results Hub &#8599;</a>
       <a class="sec-tool-link" href="{url_tools}">Calculators &#8599;</a>
@@ -1114,6 +1220,7 @@ class WebPublisher:
     <p>&copy; {pub_year} Market Munafa &bull; Independent Indian Equity News &amp; Financial Data</p>
     <div class="ftr-links">
       <a href="{url_ipo_hub}">IPO Hub</a>
+      <a href="{url_live_buying}">Live Buying</a>
       <a href="{url_orders}">Order Tracker</a>
       <a href="{url_results}">Results Hub</a>
       <a href="{url_tools}">Calculators</a>
@@ -1133,16 +1240,22 @@ class WebPublisher:
       document.getElementById("drawer-close").addEventListener("click", closeDr);
       bd.addEventListener("click", closeDr);
 
+      var SUN_SVG = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>';
+      var MOON_SVG = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
       var darkBtn = document.getElementById("dark-mode-btn");
+      function syncDarkBtn() {{
+        var isDark = document.body.classList.contains("dark-mode");
+        darkBtn.innerHTML = isDark ? SUN_SVG : MOON_SVG;
+        darkBtn.setAttribute("aria-pressed", isDark ? "true" : "false");
+      }}
       if (localStorage.getItem("mm_dark") === "1") {{
         document.body.classList.add("dark-mode");
-        darkBtn.innerHTML = "&#9728;";
       }}
+      syncDarkBtn();
       darkBtn.addEventListener("click", function () {{
         document.body.classList.toggle("dark-mode");
-        var isDark = document.body.classList.contains("dark-mode");
-        localStorage.setItem("mm_dark", isDark ? "1" : "0");
-        darkBtn.innerHTML = isDark ? "&#9728;" : "&#9790;";
+        localStorage.setItem("mm_dark", document.body.classList.contains("dark-mode") ? "1" : "0");
+        syncDarkBtn();
       }});
 
       var istNow = new Date(new Date().toLocaleString("en-US", {{ timeZone: "Asia/Kolkata" }}));
@@ -1181,14 +1294,15 @@ class WebPublisher:
         normalized["description"] = desc_val
         return normalized
 
-    def _dedup_post_list(self, raw_items: list[dict]) -> list[dict]:
+    def _dedup_post_list(self, raw_items: list[dict], exclude_urls: set[str] | None = None) -> list[dict]:
         merged = []
         seen_urls = set()
+        excl = exclude_urls or set()
         for raw_item in raw_items:
             if not isinstance(raw_item, dict):
                 continue
             u_key = self._normalize_url_key(raw_item.get("url", ""))
-            if not u_key or u_key in seen_urls:
+            if not u_key or u_key in seen_urls or u_key in excl:
                 continue
             seen_urls.add(u_key)
             merged.append(self._normalize_post_entry(raw_item))
@@ -1310,11 +1424,44 @@ class WebPublisher:
         except Exception:
             pass
 
+    def _ping_indexnow(self, urls: list[str] | None) -> bool:
+        """Non-blocking, failure-safe IndexNow ping for Bing, Yandex, Seznam & Naver."""
+        if not ENABLE_INDEXNOW_PING or not INDEXNOW_KEY:
+            return False
+        host = re.sub(r"^https?://", "", self.site_base_url, flags=re.IGNORECASE).split("/")[0].strip()
+        clean_urls = [
+            str(u).strip()
+            for u in dict.fromkeys(urls or [])
+            if str(u).strip().startswith(self.site_base_url)
+        ]
+        if not clean_urls:
+            return False
+        payload = {
+            "host": host,
+            "key": INDEXNOW_KEY,
+            "keyLocation": f"{self.site_base_url}/{INDEXNOW_KEY}.txt",
+            "urlList": clean_urls[:10000],
+        }
+        try:
+            r = requests.post(
+                INDEXNOW_ENDPOINT,
+                json=payload,
+                headers={"Content-Type": "application/json; charset=utf-8"},
+                timeout=12,
+            )
+            print(f"   ℹ️ IndexNow ping: HTTP {r.status_code} ({len(clean_urls)} URL(s))")
+            return r.status_code in (200, 202)
+        except Exception as exc:
+            print(f"   ⚠️ IndexNow ping warning (publish unaffected): {exc}")
+            return False
+
     def _build_paginated_index_files(
         self,
         post_entry: dict,
         page_size: int = INDEX_PAGE_SIZE,
         max_archive_pages: int = MAX_ARCHIVE_PAGES,
+        remove_urls: list[str] | None = None,
+        preloaded_primary: list[dict] | None = None,
     ) -> dict[str, bytes]:
         """
         ઓટોમેટિક આર્કાઇવ પેજિનેશન:
@@ -1322,12 +1469,13 @@ class WebPublisher:
         - જ્યારે લિમિટ ફુલ થાય ત્યારે જૂની પોસ્ટ્સ ગાયબ થવાને બદલે આપમેળે `posts/page-2.json`, `posts/page-3.json` માં શિફ્ટ થાય છે.
         - `posts/meta.json` માં `total_pages` અને `page_size` સેવ થાય છે જેથી હોમપેજ પર Load More બટન સ્મૂધ ચાલે.
         """
-        primary_items = self._read_json_list(PRIMARY_INDEX_PATH)
+        primary_items = preloaded_primary if preloaded_primary is not None else self._read_json_list(PRIMARY_INDEX_PATH)
         backup_items = self._read_json_list(BACKUP_INDEX_PATH)
         meta_old = self._read_json_dict(INDEX_META_PATH)
         existing_total_pages = max(1, int(meta_old.get("total_pages") or 1))
+        excl_keys = {self._normalize_url_key(u) for u in (remove_urls or []) if u}
 
-        page1_merged = self._dedup_post_list([post_entry] + primary_items + backup_items)
+        page1_merged = self._dedup_post_list([post_entry] + primary_items + backup_items, exclude_urls=excl_keys)
         page1_slice = page1_merged[:page_size]
         overflow = page1_merged[page_size:]
 
@@ -1341,7 +1489,7 @@ class WebPublisher:
         while overflow and page_no <= max_archive_pages:
             arch_path = f"posts/page-{page_no}.json"
             existing_arch = self._read_json_list(arch_path)
-            combined_arch = self._dedup_post_list(overflow + existing_arch)
+            combined_arch = self._dedup_post_list(overflow + existing_arch, exclude_urls=excl_keys)
             page_slice = combined_arch[:page_size]
             overflow = combined_arch[page_size:]
             files_out[arch_path] = json.dumps(page_slice, ensure_ascii=False, indent=2).encode("utf-8")
@@ -1366,7 +1514,12 @@ class WebPublisher:
         merged = self._dedup_post_list([post_entry] + primary_items + backup_items)
         return json.dumps(merged[:max_items], ensure_ascii=False, indent=2).encode("utf-8")
 
-    def _build_updated_sitemap_bytes(self, urls: list[str], lastmod: str | None = None) -> bytes:
+    def _build_updated_sitemap_bytes(
+        self,
+        urls: list[str],
+        lastmod: str | None = None,
+        remove_urls: list[str] | None = None,
+    ) -> bytes:
         """
         SELF-HEALING CANONICAL SITEMAP BUILDER:
           - Normalizes ALL existing `<url>` entries (non-www + clean URLs without `.html`).
@@ -1381,6 +1534,7 @@ class WebPublisher:
         core_urls = [
             (f"{self.site_base_url}/", "1.0"),
             (self._static_page_url("ipo-fundamental"), "0.9"),
+            (self._static_page_url("live-buying"), "0.9"),
             (self._static_page_url("orders"), "0.8"),
             (self._static_page_url("results"), "0.8"),
             (self._static_page_url("tools"), "0.8"),
@@ -1392,13 +1546,14 @@ class WebPublisher:
 
         entries_by_key: dict[str, dict] = {}
         ordered_keys: list[str] = []
+        removed_keys = {self._normalize_url_key(u) for u in (remove_urls or []) if u}
 
         def _upsert_entry(raw_u: str, lm_str: str, prio: str, overwrite_lastmod: bool = False):
             canon_u = self._canonicalize_public_url(raw_u)
             if not canon_u or self._is_junk_or_expired_sitemap_url(canon_u, lm_str, today_date=today_d):
                 return
             k = self._normalize_url_key(canon_u)
-            if not k:
+            if not k or (not overwrite_lastmod and k in removed_keys):
                 return
             lm_clean = str(lm_str or today).strip()[:10] or today
             if k not in entries_by_key:
@@ -1463,11 +1618,13 @@ class WebPublisher:
         self,
         new_items: list[dict],
         pub_dt: datetime.datetime | None = None,
+        remove_urls: list[str] | None = None,
     ) -> bytes:
         now_ist = pub_dt or datetime.datetime.now(IST_TZ)
         cutoff = now_ist - datetime.timedelta(hours=48)
         pub_iso = now_ist.isoformat(timespec="seconds")
         new_keys = {self._normalize_url_key(it.get("url", "")) for it in new_items if it.get("url")}
+        new_keys.update(self._normalize_url_key(u) for u in (remove_urls or []) if u)
         existing_xml = self._read_text_file("news-sitemap.xml", default="")
         existing_xml = re.sub(r"https?://[a-zA-Z0-9.-]*workers\.dev", self.site_base_url, existing_xml)
         entries = []
@@ -1722,6 +1879,7 @@ class WebPublisher:
 
         self._run_with_conflict_retry(_do_atomic_publish)
         self._ping_websub_hub()
+        self._ping_indexnow([post_url])
         return {
             "ok": True,
             "url": post_url,
@@ -1738,6 +1896,7 @@ class WebPublisher:
         thumb_bytes: bytes | None = None,
         thumb_ext: str = "jpg",
         custom_slug: str | None = None,
+        replace_slugs: list[str] | None = None,
     ) -> dict:
         if "en" not in lang_payloads or not lang_payloads["en"].get("title"):
             raise ValueError("publish_multilingual_post requires at least an 'en' payload with 'title'.")
@@ -1853,17 +2012,55 @@ class WebPublisher:
         if detected_style:
             post_index_entry["writing_style"] = detected_style
 
+        redirected_slugs_used: list[str] = []
+
         def _do_atomic_multilingual_publish():
+            primary_existing = self._read_json_list(PRIMARY_INDEX_PATH)
+            auto_old = self._find_superseded_daily_slugs(primary_existing, slug, labels, now)
+            explicit_old = [
+                re.sub(r"\.html$", "", str(s or "").strip().strip("/").rsplit("/", 1)[-1], flags=re.I).lower()
+                for s in (replace_slugs or [])
+                if str(s or "").strip()
+            ]
+            old_slugs_clean = [
+                s for s in dict.fromkeys(explicit_old + auto_old)
+                if s and s != str(slug).strip().lower()
+            ]
+            redirected_slugs_used[:] = old_slugs_clean
+
             files_map = {}
             if thumb_rel_path and thumb_raw_bytes:
                 files_map[thumb_rel_path] = thumb_raw_bytes
             for lc in active_langs:
                 _, page_html = built_pages[lc]
                 files_map[file_paths[lc]] = page_html.encode("utf-8")
-            files_map.update(self._build_paginated_index_files(post_index_entry))
+
+            remove_urls: list[str] = []
+            for old_sl in old_slugs_clean:
+                for lc in active_langs:
+                    prefix = "" if lc == "en" else f"{lc}/"
+                    old_fpath = f"{prefix}posts/{now.year}/{now.month:02d}/{old_sl}.html"
+                    old_pub_rel = f"{prefix}posts/{now.year}/{now.month:02d}/{old_sl}" if self.use_clean_urls else old_fpath
+                    old_pub_url = urljoin(self.site_base_url + "/", old_pub_rel)
+                    remove_urls.append(old_pub_url)
+                    l_title_for_rd = built_pages[lc][0]
+                    files_map[old_fpath] = self._build_redirect_html(
+                        target_url=public_urls[lc],
+                        title=l_title_for_rd,
+                        lang_code=lc,
+                    ).encode("utf-8")
+
+            files_map.update(
+                self._build_paginated_index_files(
+                    post_index_entry,
+                    remove_urls=remove_urls,
+                    preloaded_primary=primary_existing,
+                )
+            )
             files_map["sitemap.xml"] = self._build_updated_sitemap_bytes(
                 [public_urls[lc] for lc in ready_langs],
                 lastmod=now.strftime("%Y-%m-%d"),
+                remove_urls=remove_urls,
             )
             files_map["news-sitemap.xml"] = self._build_updated_news_sitemap_bytes(
                 [
@@ -1875,21 +2072,26 @@ class WebPublisher:
                     for lc in ready_langs
                 ],
                 pub_dt=now,
+                remove_urls=remove_urls,
             )
             langs_tag = "/".join(lc.upper() for lc in active_langs)
             self._commit_files_atomic(
                 files_map,
                 f"Publish [{langs_tag}] post: {en_title[:50]}",
             )
+            if old_slugs_clean:
+                print(f"   🔄 Auto-redirected {len(old_slugs_clean)} superseded slug(s) -> /{slug}: {', '.join(old_slugs_clean)}")
 
         self._run_with_conflict_retry(_do_atomic_multilingual_publish)
         self._ping_websub_hub()
+        self._ping_indexnow([public_urls[lc] for lc in ready_langs])
         return {
             "ok": True,
             "url": public_urls["en"],
             "urls": public_urls,
             "paths": file_paths,
             "thumbnail": final_thumb_url,
+            "redirected_slugs": redirected_slugs_used,
         }
 
 
@@ -1932,6 +2134,7 @@ def publish_multilingual_to_website(
     thumb_url: str = "",
     local_thumb_path: str | None = None,
     custom_slug: str | None = None,
+    replace_slugs: list[str] | None = None,
 ) -> dict:
     return _get_publisher().publish_multilingual_post(
         lang_payloads=lang_payloads,
@@ -1939,6 +2142,7 @@ def publish_multilingual_to_website(
         thumb_url=thumb_url,
         local_thumb_path=local_thumb_path,
         custom_slug=custom_slug,
+        replace_slugs=replace_slugs,
     )
 
 
