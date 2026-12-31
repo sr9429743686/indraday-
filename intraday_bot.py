@@ -32,9 +32,9 @@ SITE_BASE_URL = (
 SITE_LOGO_URL = os.environ.get("SITE_LOGO_URL", f"{SITE_BASE_URL}/logo.png").strip('"\' ')
 AUTHOR_NAME = os.environ.get("AUTHOR_NAME", "Sachin Patel").strip('"\' ')
 
-# Default to all 5 languages (EN, GU, HI, TA, TE); can be overridden via PUBLISH_LANGS env
+# Default to EN + HI native SEO pages + instant full-post Google Translate for all other languages
 ALL_SUPPORTED_LANGS = ("en", "gu", "hi", "ta", "te")
-_env_langs = [x.strip().lower() for x in os.environ.get("PUBLISH_LANGS", "en,gu,hi,ta,te").split(",") if x.strip()]
+_env_langs = [x.strip().lower() for x in os.environ.get("PUBLISH_LANGS", "en,hi").split(",") if x.strip()]
 ACTIVE_LANGS = tuple(lc for lc in ALL_SUPPORTED_LANGS if lc in _env_langs) or ALL_SUPPORTED_LANGS
 if "en" not in ACTIVE_LANGS:
     ACTIVE_LANGS = ("en",) + ACTIVE_LANGS
@@ -582,6 +582,313 @@ def wrap_tables(html_str: str) -> str:
     return re.sub(r"(<table\b.*?</table>)", r'<div class="mm-table-wrap">\1</div>', cleaned, flags=re.I | re.S)
 
 
+# ================= FULL-POST GOOGLE TRANSLATE SWITCHER (EN + HI NATIVE + ALL INDIAN/GLOBAL LANGUAGES) =================
+MM_GT_QUICK_LANGS = [
+    ("gu", "ગુજરાતી"),
+    ("mr", "मराठी"),
+    ("bn", "বাংলা"),
+    ("ta", "தமிழ்"),
+    ("te", "తెలుగు"),
+    ("kn", "ಕನ್ನಡ"),
+    ("ml", "മലയാളം"),
+    ("ur", "اردو"),
+]
+
+MM_GT_MORE_LANGS = [
+    ("pa", "ਪੰਜਾਬੀ (Punjabi)"),
+    ("or", "ଓଡ଼ିଆ (Odia)"),
+    ("as", "অসমীয়া (Assamese)"),
+    ("ne", "नेपाली (Nepali)"),
+    ("gom", "कोंकणी (Konkani)"),
+    ("mai", "मैथिली (Maithili)"),
+    ("doi", "डोगरी (Dogri)"),
+    ("sa", "संस्कृतम् (Sanskrit)"),
+    ("sd", "सिंधी (Sindhi)"),
+    ("bho", "भोजपुरी (Bhojpuri)"),
+    ("mni-Mtei", "Manipuri (Meiteilon)"),
+    ("lus", "Mizo"),
+    ("ar", "العربية (Arabic)"),
+    ("es", "Español (Spanish)"),
+    ("fr", "Français (French)"),
+    ("de", "Deutsch (German)"),
+    ("ja", "日本語 (Japanese)"),
+    ("zh-CN", "中文 (Chinese)"),
+    ("ko", "한국어 (Korean)"),
+    ("ru", "Русский (Russian)"),
+    ("pt", "Português (Portuguese)"),
+    ("id", "Bahasa Indonesia"),
+    ("tr", "Türkçe (Turkish)"),
+    ("th", "ไทย (Thai)"),
+    ("vi", "Tiếng Việt (Vietnamese)"),
+    ("sw", "Kiswahili (Swahili)"),
+]
+
+MM_GT_ALL_CODES = ",".join([c for c, _ in MM_GT_QUICK_LANGS + MM_GT_MORE_LANGS])
+
+MM_GT_SCRIPT_TEMPLATE = r"""<script>
+(function(){
+  var SRC_LANG = __MM_SRC_LANG__;
+  var INC_LANGS = __MM_INC_LANGS__;
+  if(window.__MM_GT_ENGINE_INIT__) return;
+  window.__MM_GT_ENGINE_INIT__ = true;
+
+  var gtScriptLoaded = false;
+  var pendingTarget = "";
+
+  function mmProtectSiteChromeOnly(){
+    document.querySelectorAll(".ticker, .ticker-bar, .market-ticker, [class*='ticker'], header.masthead, .edition-bar, .section-strip, nav.mm-langbar, .ftr-title, svg, code").forEach(function(el){
+      el.classList.add("notranslate");
+      el.setAttribute("translate", "no");
+    });
+  }
+
+  function setCookieAll(val){
+    var exp = val ? "" : "; expires=Thu, 01 Jan 1970 00:00:00 GMT";
+    document.cookie = "googtrans=" + val + exp + "; path=/";
+    var h = location.hostname || "";
+    if(h && h.indexOf(".") !== -1){
+      document.cookie = "googtrans=" + val + exp + "; path=/; domain=" + h;
+      var parts = h.split(".");
+      if(parts.length >= 2){
+        document.cookie = "googtrans=" + val + exp + "; path=/; domain=." + parts.slice(-2).join(".");
+      }
+    }
+  }
+
+  function getGtCookieLang(){
+    var m = document.cookie.match(/(?:^|;\s*)googtrans=\/[^\/]+\/([^;\s]+)/);
+    return m ? decodeURIComponent(m[1]) : "";
+  }
+
+  function updateActiveUi(lang){
+    document.querySelectorAll(".mm-langbar .mm-gt-btn").forEach(function(el){
+      el.classList.toggle("mm-gt-active", el.getAttribute("data-mm-lang") === lang);
+    });
+    document.querySelectorAll(".mm-gt-select, #mm-top-gt-select").forEach(function(sel){
+      var foundOpt = Array.prototype.some.call(sel.options, function(o){ return o.value === lang; });
+      sel.value = foundOpt ? lang : "";
+    });
+    var st = document.getElementById("mm-gt-status");
+    var stTxt = document.getElementById("mm-gt-status-txt");
+    if(st && stTxt){
+      if(lang && lang !== SRC_LANG){
+        stTxt.textContent = "Google Translate (" + lang.toUpperCase() + ")";
+        st.style.display = "block";
+      } else {
+        st.style.display = "none";
+      }
+    }
+  }
+
+  function applyCombo(targetLang, tries){
+    var combo = document.querySelector("#mm_gt_host select.goog-te-combo, select.goog-te-combo");
+    if(combo){
+      combo.value = targetLang;
+      combo.dispatchEvent(new Event("change", { bubbles: true }));
+      updateActiveUi(targetLang);
+      return;
+    }
+    if(tries > 0){
+      setTimeout(function(){ applyCombo(targetLang, tries - 1); }, 250);
+    }
+  }
+
+  window.mmGtInit = function(){
+    if(window.google && google.translate && google.translate.TranslateElement){
+      var host = document.getElementById("mm_gt_host");
+      if(!host){
+        host = document.createElement("div");
+        host.id = "mm_gt_host";
+        host.className = "notranslate";
+        host.setAttribute("translate", "no");
+        host.style.cssText = "display:none !important;position:absolute;left:-9999px;";
+        document.body.appendChild(host);
+      }
+      new google.translate.TranslateElement({
+        pageLanguage: SRC_LANG,
+        includedLanguages: INC_LANGS,
+        autoDisplay: false
+      }, "mm_gt_host");
+      if(pendingTarget){
+        var t = pendingTarget;
+        pendingTarget = "";
+        applyCombo(t, 28);
+      }
+    }
+  };
+
+  function loadGtScript(){
+    if(gtScriptLoaded) return;
+    gtScriptLoaded = true;
+    var s = document.createElement("script");
+    s.src = "https://translate.google.com/translate_a/element.js?cb=mmGtInit";
+    s.async = true;
+    document.head.appendChild(s);
+  }
+
+  window.mmClearGtCookie = function(){
+    setCookieAll("");
+  };
+
+  window.mmResetOriginalLang = function(){
+    setCookieAll("");
+    updateActiveUi(SRC_LANG);
+    var combo = document.querySelector("#mm_gt_host select.goog-te-combo, select.goog-te-combo");
+    if(combo){
+      combo.value = SRC_LANG;
+      combo.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    if(document.documentElement.classList.contains("translated-ltr") || document.documentElement.classList.contains("translated-rtl")){
+      location.reload();
+    }
+  };
+
+  window.mmTranslateTo = function(targetLang){
+    if(!targetLang || targetLang === SRC_LANG){
+      window.mmResetOriginalLang();
+      return;
+    }
+    mmProtectSiteChromeOnly();
+    setCookieAll("/" + SRC_LANG + "/" + targetLang);
+    updateActiveUi(targetLang);
+    var combo = document.querySelector("#mm_gt_host select.goog-te-combo, select.goog-te-combo");
+    if(combo){
+      applyCombo(targetLang, 10);
+    } else {
+      pendingTarget = targetLang;
+      loadGtScript();
+    }
+  };
+
+  var existingLang = getGtCookieLang();
+  if(existingLang && existingLang !== SRC_LANG){
+    if(document.readyState === "loading"){
+      document.addEventListener("DOMContentLoaded", function(){ window.mmTranslateTo(existingLang); });
+    } else {
+      window.mmTranslateTo(existingLang);
+    }
+  }
+})();
+</script>"""
+
+
+def build_mm_translator_css_and_bar(
+    article_dom_id,
+    lang_code,
+    active_langs,
+    live_langs=None,
+    locked_entities=None,
+    pending_uid="",
+    show_pending_fn="",
+):
+    """
+    Generates:
+      1. Clean CSS hiding Google Translate's top banner & tooltips, isolating RTL numbers, and styling dark mode.
+      2. `<nav class="mm-langbar notranslate" translate="no">` with:
+         - Real Native SEO links for English & हिन्दी
+         - 1-Click instant Google Translate pills for ગુજરાતી, मराठी, বাংলা, தமிழ், తెలుగు, ಕನ್ನಡ, മലയാളം, اردو
+         - Dropdown for ALL other Indian & global spoken languages
+      3. Clean JS Engine (lazy-loaded Google Translate) that translates the ENTIRE article naturally while keeping only site chrome & language buttons intact.
+    """
+    live_set = set(live_langs or active_langs)
+    native_btns = []
+    for code in active_langs:
+        lbl = LANG_UI[code]["btn"]
+        if code == lang_code:
+            native_btns.append(
+                f'<button type="button" class="mm-gt-btn mm-gt-native mm-gt-active" data-mm-lang="{code}" '
+                f'aria-current="page" onclick="mmResetOriginalLang()">{html.escape(lbl)}</button>'
+            )
+        elif code in live_set:
+            native_btns.append(
+                f'<a class="mm-gt-btn mm-gt-native" data-mm-lang="{code}" href="__MM_URL_{code.upper()}__" '
+                f'hreflang="{LANG_UI[code]["in_lang"]}" onclick="mmClearGtCookie()">{html.escape(lbl)}</a>'
+            )
+        elif show_pending_fn:
+            native_btns.append(
+                f'<button type="button" class="mm-gt-btn" onclick="{show_pending_fn}(\'{code}\')">{html.escape(lbl)}</button>'
+            )
+
+    quick_btns = []
+    for code, lbl in MM_GT_QUICK_LANGS:
+        if code in active_langs:
+            continue
+        quick_btns.append(
+            f'<button type="button" class="mm-gt-btn mm-gt-pill" data-mm-lang="{code}" '
+            f'onclick="mmTranslateTo(\'{code}\')">{html.escape(lbl)}</button>'
+        )
+
+    more_opts = ['<option value="">🌐 अन्य भाषा / More Languages ▾</option>']
+    for code, lbl in MM_GT_MORE_LANGS:
+        if code in active_langs:
+            continue
+        more_opts.append(f'<option value="{code}">{html.escape(lbl)}</option>')
+    more_select = (
+        '<select class="mm-gt-select" aria-label="Select Language to Translate" '
+        'onchange="if(this.value){mmTranslateTo(this.value);}">'
+        + "".join(more_opts)
+        + "</select>"
+    )
+
+    clean_ents = []
+    seen_e = set()
+    for ent in (locked_entities or []):
+        es = " ".join(str(ent or "").split()).strip()
+        if len(es) >= 3 and es.lower() not in seen_e:
+            seen_e.add(es.lower())
+            clean_ents.append(es)
+    clean_ents.sort(key=len, reverse=True)
+    ents_json = json.dumps(clean_ents[:60], ensure_ascii=False).replace("</", "<\\/")
+    src_lang_js = json.dumps("hi" if lang_code == "hi" else "en")
+    art_id_js = json.dumps(str(article_dom_id or ""))
+    inc_langs_js = json.dumps(MM_GT_ALL_CODES)
+
+    gt_css = """
+  .goog-te-banner-frame, iframe.goog-te-banner-frame, .VIpgJd-ZVi9od-ORHb-OEVmcd, .skiptranslate > iframe { display:none !important; visibility:hidden !important; height:0 !important; }
+  body { top:0 !important; position:static !important; }
+  #goog-gt-tt, .goog-te-balloon-frame, .VIpgJd-ZVi9od-aZ2wEe-wOHMyf { display:none !important; }
+  .goog-text-highlight { background:transparent !important; box-shadow:none !important; }
+  span.notranslate { unicode-bidi:isolate; }
+  .mm-langbar { display:flex; flex-direction:column; gap:8px; align-items:center; background:#f8fafc; padding:11px 12px; border-radius:10px; border:1px solid #e2e8f0; margin-bottom:18px; }
+  .mm-langbar-row { display:flex; flex-wrap:wrap; gap:7px; justify-content:center; align-items:center; width:100%; }
+  .mm-gt-btn { padding:7px 13px; border:1.5px solid #cbd5e1; border-radius:7px; background:#ffffff; color:#0f172a; font-weight:700; font-size:13.5px; text-decoration:none; cursor:pointer; line-height:1.25; font-family:inherit; display:inline-flex; align-items:center; transition:all 0.15s ease; }
+  .mm-gt-btn:hover { border-color:#0f172a; }
+  .mm-gt-btn.mm-gt-active { background:#0f172a !important; border-color:#0f172a !important; color:#ffffff !important; }
+  .mm-gt-select { padding:7px 11px; border:1.5px solid #cbd5e1; border-radius:7px; background:#ffffff; color:#0f172a; font-weight:700; font-size:13px; cursor:pointer; max-width:230px; font-family:inherit; }
+  .mm-gt-status { display:none; font-size:12px; color:#475569; text-align:center; line-height:1.45; }
+  .mm-gt-status button { margin-left:8px; padding:2px 8px; border-radius:5px; border:1px solid #cbd5e1; background:#ffffff; color:#b91c1c; font-weight:700; font-size:11.5px; cursor:pointer; }
+  body.dark-mode .mm-langbar { background:#161d28 !important; border-color:#253041 !important; }
+  body.dark-mode .mm-gt-btn, body.dark-mode .mm-gt-select { background:#0f141c !important; color:#e2e8f0 !important; border-color:#334155 !important; }
+  body.dark-mode .mm-gt-btn.mm-gt-active { background:#ef4444 !important; border-color:#ef4444 !important; color:#ffffff !important; }
+  body.dark-mode .mm-gt-status { color:#94a3b8 !important; }
+  body.dark-mode .mm-gt-status button { background:#0f141c !important; border-color:#334155 !important; color:#f87171 !important; }
+"""
+
+    nav_html = (
+        '<nav class="mm-langbar notranslate" translate="no" aria-label="Language & Translator Switcher">'
+        '<div class="mm-langbar-row">'
+        + "".join(native_btns)
+        + "".join(quick_btns)
+        + more_select
+        + '</div>'
+        '<div id="mm-gt-status" class="mm-gt-status notranslate" translate="no">'
+        '<span id="mm-gt-status-txt"></span>'
+        '<button type="button" onclick="mmResetOriginalLang()">Reset / Original</button>'
+        '</div>'
+        '</nav>'
+        '<div id="mm_gt_host" class="notranslate" translate="no" style="display:none !important;position:absolute;left:-9999px;"></div>'
+    )
+
+    gt_script = (
+        MM_GT_SCRIPT_TEMPLATE
+        .replace("__MM_SRC_LANG__", src_lang_js)
+        .replace("__MM_ART_ID__", art_id_js)
+        .replace("__MM_LOCKED_ENTS__", ents_json)
+        .replace("__MM_INC_LANGS__", inc_langs_js)
+    )
+    return gt_css, nav_html, gt_script
+
+
 def build_final_article_html(lang_code: str, data: dict, now_ist: datetime, uid_short: str) -> str:
     ui = LANG_UI[lang_code]
     now_iso = now_ist.isoformat(timespec="seconds")
@@ -621,17 +928,12 @@ def build_final_article_html(lang_code: str, data: dict, now_ist: datetime, uid_
         ],
     }, ensure_ascii=False)
 
-    lang_links = []
-    for lc in ACTIVE_LANGS:
-        lbl = LANG_UI[lc]["btn"]
-        if lc == lang_code:
-            lang_links.append(
-                f'<span aria-current="page" style="padding:8px 16px; border:1.5px solid #0f172a; border-radius:8px; background:#0f172a; color:#ffffff; font-weight:700; font-size:14px;">{html.escape(lbl)}</span>'
-            )
-        else:
-            lang_links.append(
-                f'<a href="__MM_URL_{lc.upper()}__" hreflang="{LANG_UI[lc]["in_lang"]}" style="padding:8px 16px; border:1.5px solid #cbd5e1; border-radius:8px; background:#ffffff; color:#0f172a; font-weight:700; font-size:14px; text-decoration:none;">{html.escape(lbl)}</a>'
-            )
+    gt_css, langbar_html, gt_script = build_mm_translator_css_and_bar(
+        article_dom_id=f"mm-brief-{uid_short}-{lang_code}",
+        lang_code=lang_code,
+        active_langs=ACTIVE_LANGS,
+        live_langs=ACTIVE_LANGS,
+    )
 
     faq_cards = "".join(
         f"<div style='background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:13px 15px; margin-bottom:10px;'>"
@@ -644,6 +946,9 @@ def build_final_article_html(lang_code: str, data: dict, now_ist: datetime, uid_
     return f"""
 <script type="application/ld+json">{news_schema}</script>
 <script type="application/ld+json">{faq_schema}</script>
+<style>
+{gt_css}
+</style>
 <article id="mm-brief-{uid_short}-{lang_code}" style="font-family: {ui['font_css']}; line-height: 1.85; color: #1e293b;">
   <figure style="text-align:center; margin:0 0 16px 0;">
     <img src="{hero_ph}" alt="{esc_title}" title="{esc_title}" width="1280" height="720" loading="eager" fetchpriority="high" style="width:100%; max-width:820px; height:auto; border-radius:12px;" />
@@ -652,9 +957,7 @@ def build_final_article_html(lang_code: str, data: dict, now_ist: datetime, uid_
   <p style="font-size:13px; color:#64748b; text-align:center; margin:0 0 14px 0;">
     <strong>{html.escape(ui['kicker'])}</strong> &nbsp;|&nbsp; <time datetime="{now_iso}">{ist_disp}</time>
   </p>
-  <nav class="mm-langbar" aria-label="Language Switcher" style="display:flex; gap:10px; justify-content:center; background:#f8fafc; padding:11px 14px; border-radius:10px; border:1px solid #e2e8f0; margin-bottom:22px; flex-wrap:wrap;">
-    {"".join(lang_links)}
-  </nav>
+  {langbar_html}
   {body}
   <div style="margin:24px 0 18px 0;">
     <h2 style="color:#0f172a; font-size:19px; margin:0 0 12px 0; border-left:4px solid #b91c1c; padding-left:10px;">FAQs</h2>
@@ -673,6 +976,7 @@ def build_final_article_html(lang_code: str, data: dict, now_ist: datetime, uid_
     <strong>{html.escape(ui['disclaimer_lbl'])}:</strong> {html.escape(ui['disclaimer_txt'])}
   </div>
 </article>
+{gt_script}
 """
 
 
